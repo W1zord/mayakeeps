@@ -99,24 +99,6 @@ PROVIDER_CATALOG: dict[str, Any] = {
             "est_per_day_usd": 0.0009,
         },
         {
-            "provider": "gemini_sub",
-            "id": "gemini-sub-plan",
-            "name": "Gemini Subscription (Google Account)",
-            "desc": "Uses your signed-in Google AI / Gemini subscription ($0 API cost)",
-            "input_per_1m_usd": 0.0,
-            "output_per_1m_usd": 0.0,
-            "est_per_day_usd": 0.0,
-        },
-        {
-            "provider": "grok_sub",
-            "id": "grok-sub-plan",
-            "name": "xAI / Grok Subscription (xAI Account)",
-            "desc": "Uses your signed-in xAI / Grok subscription ($0 API cost)",
-            "input_per_1m_usd": 0.0,
-            "output_per_1m_usd": 0.0,
-            "est_per_day_usd": 0.0,
-        },
-        {
             "provider": "copilot",
             "id": "copilot-plan",
             "name": "GitHub Copilot Subscription",
@@ -179,20 +161,6 @@ PROVIDER_CATALOG: dict[str, Any] = {
             "per_image_usd": 0.070,
         },
         {
-            "provider": "gemini_sub",
-            "id": "gemini-sub-image",
-            "name": "Gemini Subscription (Nano Banana)",
-            "desc": "Uses your signed-in Google AI / Gemini subscription ($0 API cost)",
-            "per_image_usd": 0.0,
-        },
-        {
-            "provider": "grok_sub",
-            "id": "grok-sub-image",
-            "name": "xAI / Grok Subscription (Grok 2 Image)",
-            "desc": "Uses your signed-in xAI / Grok subscription ($0 API cost)",
-            "per_image_usd": 0.0,
-        },
-        {
             "provider": "chatgpt",
             "id": "chatgpt-image",
             "name": "ChatGPT Subscription (Maya Plan)",
@@ -201,6 +169,27 @@ PROVIDER_CATALOG: dict[str, Any] = {
         },
     ],
 }
+
+# Keep saved *_sub identifiers compatible. Authentication never establishes free usage.
+for _kind, _id, _base, _label in (
+    ("text_models", "gemini-sub-plan", "gemini-2.5-flash", "Google account"),
+    ("text_models", "grok-sub-plan", "grok-4-fast-non-reasoning", "xAI account"),
+    ("image_models", "gemini-sub-image", "gemini-nano-banana-2.1", "Google account"),
+    ("image_models", "grok-sub-image", "grok-2-image", "xAI account"),
+):
+    if _base == "gemini-2.5-flash":
+        from ...usage import lookup_pricing
+        _in, _, _out = lookup_pricing("gemini", _base)[0]
+        _entry = dict(provider="gemini", name="Gemini 2.5 Flash", input_per_1m_usd=_in,
+                      output_per_1m_usd=_out, est_per_day_usd=(1500 * _in + 500 * _out) / 1e6)
+    else:
+        _entry = next(m for m in PROVIDER_CATALOG[_kind] if m["id"] == _base)
+    PROVIDER_CATALOG[_kind].append({
+        **_entry, "provider": _entry["provider"] + "_sub", "id": _id,
+        "name": f"{_entry['name']} · {_label}", "billing": "unverified",
+        "desc": "Estimated API rates. Check your provider for actual charges and eligibility.",
+    })
+
 
 PRICING = {
     "text_model": TEXT_MODEL,
@@ -257,12 +246,8 @@ STYLE_VIBES: dict[str, dict[str, str]] = {
 
 
 def _get_gemini_headers() -> dict[str, str]:
-    try:
-        from ... import gemini as mk_gemini
-        return mk_gemini._auth_headers()
-    except Exception:
-        key = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
-        return {"x-goog-api-key": key} if key else {}
+    key = _get_gemini_key()
+    return {"x-goog-api-key": key} if key else {}
 
 
 def _get_gemini_key() -> str:
@@ -284,17 +269,13 @@ def _get_openai_key() -> str:
 def _get_grok_token() -> str:
     try:
         from ... import grok as mk_grok
-        return mk_grok._auth_token()
+        return mk_grok.api_key()
     except Exception:
         return (os.environ.get("XAI_API_KEY") or os.environ.get("GROK_API_KEY") or "").strip()
 
 
 def has_gemini_key() -> bool:
-    try:
-        from ... import gemini as mk_gemini
-        return bool(mk_gemini.status().get("connected"))
-    except Exception:
-        return bool(_get_gemini_key())
+    return bool(_get_gemini_key())
 
 
 def has_openai_key() -> bool:
@@ -328,11 +309,7 @@ def has_grok_subscription() -> bool:
 
 
 def has_grok_key() -> bool:
-    try:
-        from ... import grok as mk_grok
-        return bool(mk_grok.status().get("connected"))
-    except Exception:
-        return bool(_get_grok_token())
+    return bool(_get_grok_token())
 
 
 def has_chatgpt_plan() -> bool:
@@ -375,52 +352,30 @@ def get_provider_auth_summary() -> dict[str, dict[str, Any]]:
         }
     except Exception:
         pass
-    try:
-        from ... import gemini as mk_gem
-        st = mk_gem.status()
-        out["gemini"] = {
-            "connected": bool(st.get("connected")),
-            "auth_mode": st.get("auth_mode", ""),
-            "source": st.get("source", ""),
-            "email": st.get("email", ""),
-            "oauth_configured": bool(st.get("oauth_configured")),
-            "adc_available": bool(st.get("adc_available")),
+    from ... import gemini, grok
+    for name, module in (("gemini", gemini), ("grok", grok)):
+        st = module.status()
+        features = {"oauth_configured": st["oauth_configured"], "adc_available": st.get("adc_available", False)}
+        out[name] = {
+            **features,
+            "connected": st["key_available"],
+            "auth_mode": "api_key" if st["key_available"] else "",
+            "source": "env" if st["env_var"] else "saved" if st["key_saved"] else "",
+            "email": "",
         }
-        gem_oauth_ok = bool(st.get("oauth_connected") or (st.get("connected") and st.get("auth_mode") == "oauth"))
-        out["gemini_sub"] = {
-            "connected": gem_oauth_ok,
-            "auth_mode": "oauth" if gem_oauth_ok else "",
-            "source": "oauth" if gem_oauth_ok else "",
-            "email": st.get("oauth_email") or st.get("email", ""),
-            "oauth_configured": bool(st.get("oauth_configured")),
-            "adc_available": bool(st.get("adc_available")),
+        out[name + "_sub"] = {
+            **features,
+            "connected": st["oauth_connected"],
+            "auth_mode": "oauth" if st["oauth_connected"] else "",
+            "source": "oauth" if st["oauth_connected"] else "",
+            "email": st["oauth_email"],
+            "login": st["login"],
         }
-    except Exception:
-        pass
-    try:
-        from ... import grok as mk_grok
-        st = mk_grok.status()
-        out["grok"] = {
-            "connected": bool(st.get("connected")),
-            "auth_mode": st.get("auth_mode", ""),
-            "source": st.get("source", ""),
-            "email": st.get("email", ""),
-            "oauth_configured": bool(st.get("oauth_configured")),
-        }
-        grok_oauth_ok = bool(st.get("oauth_connected") or (st.get("connected") and st.get("auth_mode") == "oauth"))
-        out["grok_sub"] = {
-            "connected": grok_oauth_ok,
-            "auth_mode": "oauth" if grok_oauth_ok else "",
-            "source": "oauth" if grok_oauth_ok else "",
-            "email": st.get("oauth_email") or st.get("email", ""),
-            "oauth_configured": bool(st.get("oauth_configured")),
-        }
-    except Exception:
-        pass
     try:
         from ... import copilot as mk_copilot
         st = mk_copilot.status()
         out["copilot"] = {
+            "login": st.get("login"),
             "connected": bool(st.get("connected")),
             "auth_mode": st.get("auth_mode", ""),
             "source": st.get("source", ""),
@@ -433,6 +388,7 @@ def get_provider_auth_summary() -> dict[str, dict[str, Any]]:
         st = mk_cg.status()
         connected = bool(st.get("connected") and st.get("plan_enabled") and not st.get("reauth_required"))
         out["chatgpt"] = {
+            "login": st.get("login"),
             "connected": connected,
             "auth_mode": "oauth" if connected else "",
             "source": "oauth" if connected else "",
@@ -443,35 +399,17 @@ def get_provider_auth_summary() -> dict[str, dict[str, Any]]:
     return out
 
 
-def _is_grok_oauth() -> bool:
-    try:
-        from ... import grok as mk_grok
-        st = mk_grok.status()
-        return bool(st.get("connected") and st.get("auth_mode") == "oauth")
-    except Exception:
-        return False
-
-
 def _estimate_text_model_entry(provider: str, model_id: str, name: str) -> dict[str, Any]:
     existing = next(
         (m for m in PROVIDER_CATALOG["text_models"] if m["id"] == model_id and m["provider"] == provider),
         None,
     )
     if existing:
-        entry = dict(existing)
-        if provider == "grok" and _is_grok_oauth():
-            entry["input_per_1m_usd"] = 0.0
-            entry["output_per_1m_usd"] = 0.0
-            entry["est_per_day_usd"] = 0.0
-        return entry
+        return dict(existing)
     from ... import usage as mk_usage
-
     rates, mode = mk_usage.lookup_pricing(provider, model_id)
-    if provider == "grok" and _is_grok_oauth():
-        in_m, out_m, est_day = 0.0, 0.0, 0.0
-    else:
-        in_m, _, out_m = rates if rates else (0.50, 0.125, 2.00)
-        est_day = 0.0 if mode == "subscription" else round((1500 * in_m + 500 * out_m) / 1_000_000.0, 5)
+    in_m, _, out_m = rates if rates else (0.50, 0.125, 2.00)
+    est_day = 0.0 if mode == "subscription" else round((1500 * in_m + 500 * out_m) / 1_000_000.0, 5)
     return {
         "provider": provider,
         "id": model_id,
@@ -525,7 +463,7 @@ def verify_scrapbook_provider(provider: str) -> dict[str, Any]:
 
     from ... import providers as mk_providers
 
-    res = mk_providers.verify_provider(prov)
+    res = mk_providers.verify_provider(prov, key_only=True)
     if not res.get("ok"):
         return {
             "ok": False,
@@ -557,8 +495,6 @@ def verify_scrapbook_provider(provider: str) -> dict[str, Any]:
         if m["provider"] != prov:
             continue
         item = dict(m)
-        if prov == "grok" and _is_grok_oauth():
-            item["per_image_usd"] = 0.0
         image_models.append(item)
 
     return {
@@ -580,31 +516,37 @@ def _maya_chatgpt_model() -> str:
         return "gpt-5.6-sol"
 
 
+def _prefers_account(provider: str) -> bool:
+    from ... import gemini, grok
+    st = (gemini if provider == "gemini" else grok).status()
+    return st["auth_mode"] == "oauth"
+
+
 def resolve_ai_settings(saved: dict[str, str] | None = None) -> dict[str, str]:
     s = dict(DEFAULT_AI_SETTINGS)
     # Auto-adapt defaults to whichever provider the user actually connected.
-    if not saved:
-        if has_gemini_subscription() and not has_openai_key():
+    if not saved and not has_openai_key():
+        if _prefers_account("gemini") and has_gemini_subscription():
             s["text_provider"] = "gemini_sub"
             s["text_model"] = "gemini-sub-plan"
             s["image_provider"] = "gemini_sub"
             s["image_model"] = "gemini-sub-image"
-        elif has_grok_subscription() and not has_openai_key():
+        elif _prefers_account("grok") and has_grok_subscription():
             s["text_provider"] = "grok_sub"
             s["text_model"] = "grok-sub-plan"
             s["image_provider"] = "grok_sub"
             s["image_model"] = "grok-sub-image"
-        elif has_chatgpt_plan() and not has_openai_key():
+        elif has_chatgpt_plan():
             s["text_provider"] = "chatgpt"
             s["text_model"] = "chatgpt-plan"
             s["image_provider"] = "chatgpt"
             s["image_model"] = "chatgpt-image"
-        elif not has_openai_key() and has_gemini_key():
+        elif has_gemini_key() and not _prefers_account("gemini"):
             s["text_provider"] = "gemini"
             s["text_model"] = "gemini-4-hydrogen"
             s["image_provider"] = "gemini"
             s["image_model"] = "gemini-nano-banana-2.1"
-        elif not has_openai_key() and has_grok_key():
+        elif has_grok_key() and not _prefers_account("grok"):
             s["text_provider"] = "grok"
             s["text_model"] = "grok-4-fast-non-reasoning"
             s["image_provider"] = "grok"
@@ -858,9 +800,11 @@ async def analyze_journal_day(
             data = resp.json()
         raw_text = (data.get("choices") or [{}])[0].get("message", {}).get("content") or "{}"
         usage_raw = data.get("usage") or {}
-    elif provider == "gemini_sub":
-        auth_headers = _get_gemini_oauth_headers()
-        gem_model = "gemini-2.5-flash"
+    elif provider == "gemini_sub" or model.startswith(("gemini-2", "gemma-")):
+        auth_headers = _get_gemini_oauth_headers() if provider == "gemini_sub" else _get_gemini_headers()
+        if not auth_headers:
+            raise RuntimeError("Connect a Gemini API key or choose a Google account model.")
+        gem_model = "gemini-2.5-flash" if provider == "gemini_sub" else model
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{gem_model}:generateContent"
         async with httpx.AsyncClient(timeout=90.0) as client:
             resp = await client.post(
@@ -873,54 +817,39 @@ async def analyze_journal_day(
                 },
             )
             if resp.status_code >= 400:
-                raise RuntimeError(f"Gemini subscription analysis failed (HTTP {resp.status_code}). Try signing in with Google again.")
+                raise RuntimeError(f"Gemini analysis failed (HTTP {resp.status_code}). Check your selected credential.")
             data = resp.json()
         parts = (
             ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
         )
         raw_text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip() or "{}"
-        usage_raw = {}
+        usage_raw = data.get("usageMetadata") or {}
     else:
         auth_headers = _get_gemini_headers()
         if not auth_headers:
             raise RuntimeError("GEMINI_API_KEY (or Google sign-in) is not configured.")
-        # Standard Gemini 2.x / Gemma models work via v1beta generateContent (supports both API key & Google OAuth/ADC).
-        if model.startswith(("gemini-2", "gemma-")):
-            from ... import gemini as mk_gemini
-
-            msgs = [
-                {"role": "system", "content": system_instruction},
-                {"role": "user", "content": user_prompt},
-            ]
-
-            def _run_gemini_text() -> str:
-                return "".join(mk_gemini.stream(msgs, model))
-
-            raw_text = await asyncio.to_thread(_run_gemini_text)
-            usage_raw = {}
-        else:
-            payload = {
-                "model": model,
-                "system_instruction": system_instruction,
-                "input": user_prompt,
-                "store": False,
-                "generation_config": {"thinking_level": "low"},
-            }
-            async with httpx.AsyncClient(timeout=90.0) as client:
-                resp = await client.post(
-                    GEMINI_INTERACTIONS_URL,
-                    headers={
-                        **auth_headers,
-                        "Api-Revision": API_REVISION,
-                        "Content-Type": "application/json",
-                    },
-                    json=payload,
-                )
-                if resp.status_code >= 400:
-                    raise RuntimeError(f"Gemini analysis failed (HTTP {resp.status_code}). Check your Gemini credentials or model.")
-                data = resp.json()
-            raw_text = _extract_interaction_text(data)
-            usage_raw = data.get("usage") or {}
+        payload = {
+            "model": model,
+            "system_instruction": system_instruction,
+            "input": user_prompt,
+            "store": False,
+            "generation_config": {"thinking_level": "low"},
+        }
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            resp = await client.post(
+                GEMINI_INTERACTIONS_URL,
+                headers={
+                    **auth_headers,
+                    "Api-Revision": API_REVISION,
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+            )
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Gemini analysis failed (HTTP {resp.status_code}). Check your Gemini credentials or model.")
+            data = resp.json()
+        raw_text = _extract_interaction_text(data)
+        usage_raw = data.get("usage") or {}
 
     parsed = json.loads(_strip_json_fences(raw_text))
     inp_tok, out_tok, est_cost = _calc_text_cost(usage_raw, pricing)
@@ -1088,7 +1017,7 @@ async def generate_sticker_png(
             raise RuntimeError("Grok image response did not contain b64_json image bytes.")
         return make_diecut_sticker(base64.b64decode(b64))
 
-    # Gemini image generation (API or Google Account Subscription)
+    # Gemini image generation (API or Google account)
     auth_headers = _get_gemini_oauth_headers() if provider == "gemini_sub" else _get_gemini_headers()
     if not auth_headers:
         raise RuntimeError("GEMINI_API_KEY (or Google sign-in) is not configured.")

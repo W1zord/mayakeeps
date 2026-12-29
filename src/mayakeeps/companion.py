@@ -14,6 +14,8 @@ import zipfile
 from . import chatgpt, citemem_store, config, db, gemini, grok, openai_api, secret_store, temporal, usage
 
 DEFAULT_PREFERENCES: dict[str, Any] = {
+    "allow_extraction_fallback": False,
+    "lexical_only": False,
     "weekly_budget_usd": None,
     "checkin_enabled": True,
     "morning_checkin_hour": 9,
@@ -112,6 +114,9 @@ def get_preferences() -> dict[str, Any]:
 
 def save_preferences(updates: dict[str, Any]) -> dict[str, Any]:
     cur = get_preferences()
+    for flag in ("allow_extraction_fallback", "lexical_only"):
+        if updates.get(flag) is not None:
+            cur[flag] = bool(updates[flag])
     if "weekly_budget_usd" in updates:
         val = updates["weekly_budget_usd"]
         if val is None or val == "":
@@ -300,7 +305,7 @@ def weekly_digest(conn) -> dict[str, Any]:
     recent_facts = []
     total_active_facts = 0
     try:
-        recs = citemem_store.list_records(subject="friend", include_refuted=False)
+        recs = citemem_store.list_memories(subject="friend", include_refuted=False)
         total_active_facts = len(recs)
         cutoff_ts = start_utc.timestamp()
         for rec in recs:
@@ -478,7 +483,7 @@ def search_all(conn, query: str, limit: int = 20) -> dict[str, Any]:
     memories: list[dict[str, Any]] = []
     try:
         for subj in ("friend", "maya"):
-            for rec in citemem_store.list_records(subject=subj, include_refuted=False):
+            for rec in citemem_store.list_memories(subject=subj, include_refuted=False):
                 ev_quote = ((rec.get("evidence") or [{}])[0]).get("quote", "")
                 hay = f"{rec.get('key', '')} {rec.get('text', '')} {ev_quote}".lower()
                 if q_low in hay:
@@ -553,9 +558,9 @@ def build_backup_zip(conn) -> tuple[bytes, str]:
         # 2. CiteMem memories & profiles
         mem_export: dict[str, Any] = {"friend": [], "maya": [], "status": {}}
         try:
-            mem_export["status"] = citemem_store.status()
-            mem_export["friend"] = citemem_store.list_records(subject="friend", include_refuted=True)
-            mem_export["maya"] = citemem_store.list_records(subject="maya", include_refuted=True)
+            mem_export["status"] = citemem_store.memory_status()
+            mem_export["friend"] = citemem_store.list_memories(subject="friend", include_refuted=True)
+            mem_export["maya"] = citemem_store.list_memories(subject="maya", include_refuted=True)
         except Exception as exc:
             mem_export["error"] = str(exc)
         zf.writestr("memory/citemem_memories.json", json.dumps(mem_export, indent=2, ensure_ascii=False, default=str))

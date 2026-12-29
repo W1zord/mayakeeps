@@ -3,7 +3,7 @@
 1. MCP Server: Exposes MayaKeeps CiteMem memories, profiles, tasks/habits/reminders,
    and journal summaries to external agent apps (Claude Desktop, Claude Code, Cursor,
    VS Code / GitHub Copilot, Windsurf, Codex, Gemini CLI) via stdio (`mayakeeps-mcp`)
-   or loopback Streamable HTTP (`POST /mcp`). Defaults to Read-Only; write tools can
+   or loopback Streamable HTTP (`POST /mcp`). Disabled by default; write tools can
    be enabled explicitly in Settings.
 
 2. MCP Client: Connects MayaKeeps to external MCP servers (stdio or HTTP), discovers
@@ -12,6 +12,8 @@
 """
 from __future__ import annotations
 
+from functools import wraps
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -105,9 +107,9 @@ MCP_CLIENT_PRESETS: list[dict[str, Any]] = [
 def _default_config() -> dict[str, Any]:
     return {
         "server": {
-            "enabled": True,
+            "enabled": False,
             "allow_writes": False,
-            "require_token": False,
+            "require_token": True,
         },
         "clients": [],
         "audit_log": [],
@@ -149,9 +151,8 @@ def load_config() -> dict[str, Any]:
     if isinstance(raw, dict):
         srv = raw.get("server")
         if isinstance(srv, dict):
-            cfg["server"]["enabled"] = bool(srv.get("enabled", True))
+            cfg["server"]["enabled"] = bool(srv.get("enabled", False))
             cfg["server"]["allow_writes"] = bool(srv.get("allow_writes", False))
-            cfg["server"]["require_token"] = bool(srv.get("require_token", False))
             # Migrate any legacy plaintext auth_token out of mcp.json into encrypted secret_store
             legacy_tok = str(srv.get("auth_token") or "").strip()
             if legacy_tok and not _read_stored_token():
@@ -170,19 +171,15 @@ def save_config(cfg: dict[str, Any]) -> dict[str, Any]:
     path.parent.mkdir(parents=True, exist_ok=True)
     clean_cfg = {
         "server": {
-            "enabled": bool(cfg.get("server", {}).get("enabled", True)),
+            "enabled": bool(cfg.get("server", {}).get("enabled", False)),
             "allow_writes": bool(cfg.get("server", {}).get("allow_writes", False)),
-            "require_token": bool(cfg.get("server", {}).get("require_token", False)),
+            "require_token": True,
         },
         "clients": cfg.get("clients", []),
         "audit_log": (cfg.get("audit_log") or [])[-MAX_AUDIT_ENTRIES:],
     }
     with _lock:
-        path.write_text(json.dumps(clean_cfg, indent=2), encoding="utf-8")
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
+        secret_store.write_json(path.parent, path.name, clean_cfg)
     return clean_cfg
 
 
@@ -195,29 +192,64 @@ def _active_mcp_token(cfg: dict[str, Any] | None = None) -> str:
 
 def reveal_server_token() -> str:
     """Explicitly return the active MCP bearer token for local Copy Token actions."""
-    cfg = load_config()
-    if not (bool(cfg["server"].get("require_token")) or bool((os.environ.get("MAYAKEEPS_MCP_TOKEN") or "").strip())):
-        return ""
-    return _active_mcp_token(cfg)
+    return _active_mcp_token()
+
+
+INTEGRATIONS = ("cursor", "antigravity", "claude", "vscode")
+SCOPES = ("tasks", "memory", "journal", "writes")
+
+
+def grants() -> dict:
+    root = _token_dir()
+    with secret_store.locked(root):
+        return secret_store.read_json(root, "mcp_grants.json")
+
+
+def grant_access(app: str, scopes: list[str]) -> str:
+    """Issue one revocable capability per client. Only persist its digest."""
+    if app not in INTEGRATIONS or not set(scopes).issubset(SCOPES):
+        raise McpError("Unknown client or permission.")
+    token = ""
+    root = _token_dir()
+    with secret_store.locked(root):
+        data = secret_store.read_json(root, "mcp_grants.json")
+        if scopes:
+            token = "mk_app_" + secrets.token_urlsafe(32)
+            data[app] = {"digest": hashlib.sha256(token.encode()).hexdigest(), "scopes": sorted(set(scopes))}
+        else:
+            data.pop(app, None)
+        secret_store.write_json(root, "mcp_grants.json", data)
+    return token
+
+
+def authenticate(token: str) -> tuple[str, set[str]] | None:
+    if not token:
+        return None
+    if token.startswith("mk_app_"):
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        for app, grant in grants().items():
+            if hmac.compare_digest(grant["digest"], digest):
+                return app, set(grant["scopes"])
+        return None
+    if hmac.compare_digest(token.encode(), _active_mcp_token().encode()):
+        return "manual", {"tasks", "memory", "writes"}
+    return None
 
 
 def verify_http_auth(auth_header: str | None) -> bool:
-    """Verify Authorization: Bearer <token> when token auth is enabled or MAYAKEEPS_MCP_TOKEN is set."""
-    cfg = load_config()
-    env_tok = (os.environ.get("MAYAKEEPS_MCP_TOKEN") or "").strip()
-    require = bool(cfg["server"].get("require_token")) or bool(env_tok)
-    if not require:
-        return True
-    expected = _active_mcp_token(cfg)
-    if not expected:
-        return False
     raw = (auth_header or "").strip()
-    if not raw.lower().startswith("bearer "):
-        return False
-    supplied = raw[7:].strip()
-    return bool(supplied) and hmac.compare_digest(supplied, expected)
+    return raw.lower().startswith("bearer ") and authenticate(raw[7:].strip()) is not None
 
 
+def _serialized(fn):
+    @wraps(fn)
+    def guarded(*args, **kwargs):
+        with secret_store.locked(_token_dir() / "mcp-lock"):
+            return fn(*args, **kwargs)
+    return guarded
+
+
+@_serialized
 def _record_audit(direction: str, server: str, tool: str, ok: bool, summary: str = "") -> None:
     try:
         cfg = load_config()
@@ -235,6 +267,7 @@ def _record_audit(direction: str, server: str, tool: str, ok: bool, summary: str
         pass
 
 
+@_serialized
 def update_server_settings(
     *,
     enabled: bool | None = None,
@@ -247,11 +280,7 @@ def update_server_settings(
         cfg["server"]["enabled"] = bool(enabled)
     if allow_writes is not None:
         cfg["server"]["allow_writes"] = bool(allow_writes)
-    if require_token is not None:
-        cfg["server"]["require_token"] = bool(require_token)
-        if require_token and not _read_stored_token():
-            _write_stored_token("mk_mcp_" + secrets.token_urlsafe(24))
-    if rotate_token:
+    if rotate_token or ((cfg["server"]["enabled"] or require_token) and not _active_mcp_token()):
         _write_stored_token("mk_mcp_" + secrets.token_urlsafe(24))
     save_config(cfg)
     return cfg["server"]
@@ -380,6 +409,9 @@ def _call_server_tool(name: str, args: dict[str, Any], allow_writes: bool) -> st
         query = str(args.get("query") or "").strip().lower()
         limit = max(1, min(30, int(args.get("limit") or 10)))
         items = citemem_store.list_memories(include_refuted=False)
+        items.sort(key=lambda item: item["observed_at"], reverse=True)
+        for item in items:
+            item["quote"] = (item.get("evidence") or [{}])[0].get("quote", "")
         if query:
             tokens = [t for t in query.split() if t]
             items = [
@@ -408,14 +440,14 @@ def _call_server_tool(name: str, args: dict[str, Any], allow_writes: bool) -> st
 
     if name == "mayakeeps_get_profile":
         subject = "maya" if str(args.get("subject") or "").strip().lower() == "maya" else "friend"
-        mem = citemem_store.open_memory(with_callbacks=False)
-        try:
-            prof = mem.store.get_profile(subject)
-        finally:
-            mem.close()
-        if not prof or not getattr(prof, "text", None):
-            return f"No synthesized profile exists for '{subject}' yet."
-        return str(prof.text)
+        profiles = citemem_store.memory_status()["profiles"]
+        texts = [a["text"] for a in profiles if a["subject"] == subject
+                 and a["kind"] == "subject_profile" and not a["stale"]]
+        if subject == "friend":
+            history = citemem_store.memory_history(subject, "personal_profile")
+            if history and history[-1]["status"] != "refuted":
+                texts.insert(0, history[-1]["text"])
+        return "\n".join(texts) or f"No current profile exists for '{subject}' yet."
 
     if name == "mayakeeps_list_tasks":
         include_done = bool(args.get("include_done", False))
@@ -505,7 +537,7 @@ def _call_server_tool(name: str, args: dict[str, Any], allow_writes: bool) -> st
         try:
             open_sessions = db.get_open_sessions(conn)
             sid = open_sessions[0]["id"] if open_sessions else db.start_session(conn)
-            mid = db.add_message(conn, sid, "user", f"[MCP Note] {text}")
+            mid, _ = db.add_message(conn, sid, "user", f"[MCP Note] {text}")
             return json.dumps({"ok": True, "message_id": mid, "session_id": sid})
         finally:
             conn.close()
@@ -546,7 +578,14 @@ def _read_server_resource(uri: str) -> dict[str, Any]:
     raise McpError(f"Unknown resource URI: {uri}")
 
 
-def handle_jsonrpc(message: dict[str, Any]) -> dict[str, Any] | None:
+def _permitted_tools(scopes: set[str], writes: bool) -> list[dict]:
+    permissions = {"mayakeeps_search_memories": "memory", "mayakeeps_get_profile": "memory",
+                   "mayakeeps_list_tasks": "tasks", "mayakeeps_recent_journal": "journal"}
+    return [t for t in _server_tool_definitions(writes and "writes" in scopes)
+            if permissions.get(t["name"], "writes") in scopes]
+
+
+def handle_jsonrpc(message: dict[str, Any], *, token: str = "") -> dict[str, Any] | None:
     """Process a single MCP JSON-RPC 2.0 request and return a response dict (or None for notifications)."""
     if not isinstance(message, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid JSON-RPC request."}}
@@ -560,13 +599,20 @@ def handle_jsonrpc(message: dict[str, Any]) -> dict[str, Any] | None:
     if method.startswith("notifications/"):
         return None
 
-    if not cfg.get("enabled", True):
+    if not cfg.get("enabled", False):
         return {
             "jsonrpc": "2.0",
             "id": req_id,
             "error": {"code": -32000, "message": "MayaKeeps MCP Server is disabled in Settings."},
         }
 
+    identity = authenticate(token)
+    if identity is None:
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32001, "message": "Reconnect in Integrations."}}
+    client, scopes = identity
+    allowed = _permitted_tools(scopes, cfg["allow_writes"])
+    resources = [r for r in _list_server_resources()
+                 if ("tasks" if r["uri"] == "mayakeeps://tasks/open" else "memory") in scopes]
     try:
         if method == "initialize":
             return {
@@ -584,26 +630,32 @@ def handle_jsonrpc(message: dict[str, Any]) -> dict[str, Any] | None:
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "result": {"tools": _server_tool_definitions(bool(cfg.get("allow_writes")))},
+                "result": {"tools": allowed},
             }
         if method == "tools/call":
             tname = str(params.get("name") or "")
             targs = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
             try:
+                if not any(t["name"] == tname for t in allowed):
+                    raise McpError("Permission denied for this integration.")
                 text = _call_server_tool(tname, targs, bool(cfg.get("allow_writes")))
-                _record_audit("inbound", "mayakeeps", tname, True, "ok")
+                _record_audit("inbound", client, tname, True, "ok")
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
                     "result": {"content": [{"type": "text", "text": text}], "isError": False},
                 }
             except McpError as exc:
-                _record_audit("inbound", "mayakeeps", tname, False, str(exc))
+                _record_audit("inbound", client, tname, False, str(exc))
                 raise
         if method == "resources/list":
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"resources": _list_server_resources()}}
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"resources": resources}}
         if method == "resources/read":
             uri = str(params.get("uri") or "")
+            ok = any(r["uri"] == uri for r in resources)
+            _record_audit("inbound", client, uri if ok else "resource denied", ok)
+            if not ok:
+                raise McpError("Permission denied for this resource.")
             return {"jsonrpc": "2.0", "id": req_id, "result": {"contents": [_read_server_resource(uri)]}}
         return {
             "jsonrpc": "2.0",
@@ -733,6 +785,7 @@ def _http_rpc_call(url: str, request_obj: dict[str, Any], headers: dict[str, str
         raise McpError(f"Could not reach HTTP MCP server at {safe_url}.") from exc
 
 
+@_serialized
 def save_client(
     *,
     name: str,
@@ -772,6 +825,7 @@ def save_client(
     return entry
 
 
+@_serialized
 def delete_client(server_id: str) -> None:
     cfg = load_config()
     cfg["clients"] = [c for c in cfg["clients"] if c["id"] != server_id]
@@ -824,6 +878,15 @@ def discover_client_tools(server_id: str) -> dict[str, Any]:
                 }
             )
 
+    return _save_discovery(srv, normalized)
+
+
+@_serialized
+def _save_discovery(original: dict, normalized: list[dict]) -> dict:
+    cfg = load_config()
+    srv = next((c for c in cfg["clients"] if c == original), None)
+    if not srv:
+        raise McpError("Server changed during discovery. Try again.")
     srv["tools"] = normalized
     save_config(cfg)
     sync_external_tools()
@@ -931,14 +994,12 @@ def sync_external_tools() -> int:
 def client_setup_snippets(base_url: str = "http://127.0.0.1:8765") -> dict[str, str]:
     """Generate copy-paste MCP config snippets for popular agent apps."""
     py_exe = sys.executable
-    cfg = load_config()
-    tok = _active_mcp_token(cfg)
-    req_tok = bool(cfg["server"].get("require_token")) or bool((os.environ.get("MAYAKEEPS_MCP_TOKEN") or "").strip())
     stdio_cfg = {
         "mcpServers": {
             "mayakeeps": {
                 "command": py_exe,
                 "args": ["-m", "mayakeeps.mcp_server"],
+                "env": {"MAYAKEEPS_CLIENT_TOKEN": "<PASTE_MAYAKEEPS_MCP_TOKEN>"},
             }
         }
     }
@@ -946,14 +1007,13 @@ def client_setup_snippets(base_url: str = "http://127.0.0.1:8765") -> dict[str, 
         "type": "http",
         "url": f"{base_url.rstrip('/')}/mcp",
     }
-    if req_tok and tok:
-        vscode_server["headers"] = {"Authorization": "Bearer <PASTE_MAYAKEEPS_MCP_TOKEN>"}
+    vscode_server["headers"] = {"Authorization": "Bearer <PASTE_MAYAKEEPS_MCP_TOKEN>"}
     vscode_cfg = {"servers": {"mayakeeps": vscode_server}}
     return {
         "claude_desktop_and_cursor": json.dumps(stdio_cfg, indent=2),
         "antigravity": json.dumps(stdio_cfg, indent=2),
         "vscode_copilot": json.dumps(vscode_cfg, indent=2),
-        "claude_code_cli": f'claude mcp add mayakeeps -- "{py_exe}" -m mayakeeps.mcp_server',
+        "claude_code_cli": f'claude mcp add -e MAYAKEEPS_CLIENT_TOKEN="<PASTE_MAYAKEEPS_MCP_TOKEN>" mayakeeps -- "{py_exe}" -m mayakeeps.mcp_server',
         "http_endpoint": f"{base_url.rstrip('/')}/mcp",
     }
 
@@ -963,22 +1023,22 @@ def status(base_url: str = "http://127.0.0.1:8765") -> dict[str, Any]:
     allow_writes = bool(cfg["server"].get("allow_writes"))
     tok = _active_mcp_token(cfg)
     env_tok = bool((os.environ.get("MAYAKEEPS_MCP_TOKEN") or "").strip())
-    req_tok = bool(cfg["server"].get("require_token")) or env_tok
-    preview = (tok[:10] + "••••••••") if (req_tok and len(tok) >= 10) else ""
+    preview = (tok[:10] + "••••••••") if len(tok) >= 10 else ""
     return {
         "server": {
             "enabled": bool(cfg["server"].get("enabled", True)),
             "allow_writes": allow_writes,
-            "require_token": req_tok,
+            "require_token": True,
             "token_from_env": env_tok,
             "has_token": bool(tok),
             "token_preview": preview,
             "protocol_version": MCP_PROTOCOL_VERSION,
-            "tools": [t["name"] for t in _server_tool_definitions(allow_writes)],
+            "tools": [t["name"] for t in _permitted_tools({"tasks", "memory", "writes"}, allow_writes)],
             "resources": [r["uri"] for r in _list_server_resources()],
         },
         "clients": cfg["clients"],
         "presets": MCP_CLIENT_PRESETS,
+        "grants": {app: grant["scopes"] for app, grant in grants().items()},
         "audit_log": list(reversed(cfg.get("audit_log") or []))[:20],
         "snippets": client_setup_snippets(base_url),
     }

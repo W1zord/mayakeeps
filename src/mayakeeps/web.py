@@ -34,6 +34,7 @@ from . import (
     copilot,
     db,
     gemini,
+    provider_auth,
     grok,
     mcp_bridge,
     memory,
@@ -209,6 +210,8 @@ async def _auth_middleware(request: Request, call_next):
         ):
             return JSONResponse({"error": "Authentication required."}, status_code=401)
     response = await call_next(request)
+    if path == "/scrapbook/assets/settings.js":
+        response.headers["Cache-Control"] = "no-cache"
     if path.startswith("/static/fonts/"):
         response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -273,6 +276,8 @@ class McpClientPayload(BaseModel):
 
 
 class PreferencesPayload(BaseModel):
+    allow_extraction_fallback: bool | None = None
+    lexical_only: bool | None = None
     weekly_budget_usd: Optional[float] = None
     checkin_enabled: Optional[bool] = None
     morning_checkin_hour: Optional[int] = None
@@ -302,6 +307,7 @@ class RealtimeTurnPayload(BaseModel):
 
 
 class MemoryActionPayload(BaseModel):
+    revision: int | None = None
     subject: str = "friend"
     key: str
     reason: str = ""
@@ -395,6 +401,33 @@ def end_current_session():
         conn.close()
 
 
+class PrivateChat(BaseModel):
+    message: str
+    history: list[dict[str, str]] = []
+
+
+@app.post("/chat/private")
+def private_chat(payload: PrivateChat):
+    """Stateless text-only conversation. No journal, retrieval, tools or transcript logging."""
+    if not payload.message.strip():
+        return JSONResponse({"error": "Message cannot be empty."}, status_code=400)
+    messages = [{"role": "system", "content": memory.load_persona() +
+                 "\nPrivate chat. No memory, journal or tools are available. Do not claim to save anything."}]
+    messages.extend({"role": m["role"], "content": m["content"]} for m in payload.history[-24:]
+                    if m.get("role") in ("user", "assistant") and m.get("content"))
+    messages.append({"role": "user", "content": payload.message})
+
+    def generate():
+        try:
+            for token in providers.chat_stream(messages):
+                yield _sse("token", {"text": token})
+            yield _sse("done", {"private": True})
+        except Exception:
+            yield _sse("error", {"error": "Private reply failed. Check your provider connection."})
+
+    return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+
 @app.post("/chat")
 def chat_endpoint(payload: ChatPayload):
     text = (payload.message or "").strip()
@@ -403,7 +436,7 @@ def chat_endpoint(payload: ChatPayload):
     selected = chatgpt.settings()
     if not selected.get("configured"):
         return JSONResponse(
-            {"error": "Connect your ChatGPT subscription or OpenAI API key first."},
+            {"error": "Choose a provider in Settings first."},
             status_code=400,
         )
 
@@ -474,7 +507,7 @@ def _stream_reply(stream, sid, user_msg_id, notices=(), has_images=False):
                 with closing(db.get_conn()) as conn:
                     mid, ts = db.add_message(conn, sid, "assistant", reply, in_reply_to=user_msg_id)
                 _ingest_turn(mid, "assistant", reply, ts)
-            yield _sse("done", {"session_id": sid, "approval_pending": parked})
+            yield _sse("done", {"session_id": sid, "approval_pending": parked, "message_id": user_msg_id})
         except Exception as exc:
             yield _sse("error", {"error": multimodal.VISION_ERROR if has_images else str(exc)})
         finally:
@@ -539,6 +572,19 @@ def api_memory_list(subject: Optional[str] = None, include_refuted: bool = False
     return {"records": citemem_store.list_memories(subject=subject or None, include_refuted=include_refuted)}
 
 
+class ProfileNote(BaseModel):
+    text: str
+    revision: int
+
+
+@app.put("/memory/profile")
+def edit_profile(payload: ProfileNote):
+    try:
+        return {"record": citemem_store.save_profile_note(payload.text, payload.revision)}
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
 @app.get("/memory/history")
 def api_memory_history(subject: str, key: str):
     return {"subject": subject, "key": key, "history": citemem_store.memory_history(subject, key)}
@@ -560,6 +606,7 @@ def api_memory_refute(payload: MemoryActionPayload):
             payload.subject,
             payload.key,
             reason=payload.reason or "Marked as forgotten by user",
+            expected_revision=payload.revision,
         )
         return {"record": rec, "status": citemem_store.memory_status()}
     except Exception as exc:
@@ -691,6 +738,33 @@ def model_openai_realtime(payload: RealtimeSettingsPayload):
     return _model_result(_do)
 
 
+@app.post("/models/{provider}/credential/{mode}")
+def change_credential(provider: str, mode: str, request: Request, remove: bool = False):
+    if not _is_loopback(request):
+        return JSONResponse({"error": "Manage credentials on localhost."}, status_code=403)
+    module = {"gemini": gemini, "grok": grok}.get(provider)
+    if not module or mode not in ("api_key", "oauth"):
+        return JSONResponse({"error": "Unknown credential."}, status_code=400)
+
+    def change():
+        if remove:
+            if mode == "oauth":
+                module.disconnect_oauth()
+            else:
+                module.clear_key()
+            if not module.status()["connected"]:
+                chatgpt.reset_provider(provider)
+        else:
+            if provider == "gemini":
+                module._fetch_models(module.oauth_headers() if mode == "oauth" else {"x-goog-api-key": module.api_key()})
+            else:
+                module._fetch_models(module.oauth_token() if mode == "oauth" else module.api_key())
+            provider_auth.select(module.state_dir(), mode)
+        return module.status()
+
+    return _model_result(change)
+
+
 @app.post("/models/gemini/key")
 def model_gemini_key(payload: KeyPayload, request: Request):
     if not _is_loopback(request):
@@ -716,6 +790,7 @@ def model_gemini_disconnect():
     def _do():
         gemini.clear_key()
         gemini.disconnect_oauth()
+        provider_auth.forget_selection(gemini.state_dir())
         if not gemini.status()["connected"]:
             chatgpt.reset_provider("gemini")
         return chatgpt.status()
@@ -724,13 +799,13 @@ def model_gemini_disconnect():
 
 
 @app.post("/models/gemini/login")
-def model_gemini_login(request: Request):
+def model_gemini_login(request: Request, source: str = "browser"):
     if not _is_loopback(request):
         return JSONResponse(
             {"error": "Open MayaKeeps on http://127.0.0.1:8765 on your computer to sign in with Google."},
             status_code=403,
         )
-    return _model_result(gemini.begin_login)
+    return _model_result(lambda: gemini.begin_login(source))
 
 
 @app.post("/models/gemini/oauth-config")
@@ -768,6 +843,7 @@ def model_grok_disconnect():
     def _do():
         grok.clear_key()
         grok.disconnect_oauth()
+        provider_auth.forget_selection(grok.state_dir())
         if not grok.status()["connected"]:
             chatgpt.reset_provider("grok")
         return chatgpt.status()
@@ -864,22 +940,11 @@ async def mcp_http_endpoint(request: Request):
             status_code=403,
         )
     auth_hdr = request.headers.get("authorization") or ""
-    mcp_cfg = mcp_bridge.load_config()["server"]
-    mcp_token_required = bool(mcp_cfg.get("require_token")) or bool((os.environ.get("MAYAKEEPS_MCP_TOKEN") or "").strip())
-    if mcp_token_required:
-        if not mcp_bridge.verify_http_auth(auth_hdr):
-            return JSONResponse(
-                {"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "Missing or invalid MCP Bearer token."}},
-                status_code=401,
-            )
-    elif config.WEB_AUTH_TOKEN:
-        bearer = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
-        if not (bearer and secrets.compare_digest(bearer.encode(), config.WEB_AUTH_TOKEN.encode())):
-            return JSONResponse(
-                {"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "Missing or invalid Bearer token."}},
-                status_code=401,
-            )
-
+    if not mcp_bridge.verify_http_auth(auth_hdr):
+        return JSONResponse(
+            {"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "Missing or invalid MCP token."}},
+            status_code=401,
+        )
     raw_body = await request.body()
     if len(raw_body) > mcp_bridge.MAX_MCP_REQUEST_BYTES:
         return JSONResponse(
@@ -893,10 +958,25 @@ async def mcp_http_endpoint(request: Request):
             {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Invalid JSON body."}},
             status_code=400,
         )
-    reply = mcp_bridge.handle_jsonrpc(payload)
+    reply = mcp_bridge.handle_jsonrpc(payload, token=auth_hdr.strip()[7:].strip())
     if reply is None:
         return JSONResponse({"ok": True}, status_code=202)
     return JSONResponse(reply)
+
+
+class GrantPayload(BaseModel):
+    scopes: list[str]
+
+
+@app.post("/api/mcp/grants/{client}")
+def grant_integration(client: str, payload: GrantPayload, request: Request):
+    if not _is_loopback(request):
+        return JSONResponse({"error": "Manage access on localhost."}, status_code=403)
+    try:
+        token = mcp_bridge.grant_access(client, payload.scopes)
+    except mcp_bridge.McpError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"token": token}, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/mcp/server/token")

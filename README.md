@@ -83,15 +83,22 @@ Open **http://127.0.0.1:8765** in your browser. Keepsake Scrapbook is automatica
 
 ### Step 3 — Connect an AI Provider (First-Run Setup)
 
-Open **Models** in the top bar (or use the onboarding card on first launch):
-1. **ChatGPT Subscription ($0 API cost):** Click **Continue with ChatGPT** — auto-configures Chat + CiteMem extraction immediately.
-2. **OpenAI API Key:** Paste an `OPENAI_API_KEY` (`sk-...`) to unlock OpenAI models, Realtime Voice ("Dots"), Hybrid Embeddings, and Scrapbook Stickers.
-3. **Google Gemini:** Click **Sign in with Google** (supports Google OAuth 2.0 or existing `gcloud auth application-default login` ADC) or paste a `GEMINI_API_KEY`.
-4. **xAI Grok:** Click **Sign in with xAI** (OAuth 2.0) or paste an `XAI_API_KEY`.
-5. **GitHub Copilot Subscription ($0 API cost):** Click **Sign in with GitHub Copilot** (GitHub Device-Code OAuth) or set `GITHUB_COPILOT_TOKEN` / `GH_TOKEN` to use models included in your Copilot plan.
-6. **Local LLMs (Ollama / LM Studio):** Install `pip install -e ".[local-llm]"` and click **Verify & List Models** on the Local card.
+Choose **Settings → AI providers** or **Choose an AI provider** on first launch. You can also start with **Write a journal entry** before connecting AI.
 
-Click **Verify & List Models** on any provider to test live connectivity, measure latency, and load available models into the **Chat** and **Extraction** dropdowns — or click a **Best Value** preset to pair a flagship chat model with a fast, low-cost extraction model automatically.
+- Expand **ChatGPT** or **GitHub Copilot** for browser sign-in.
+- Expand **OpenAI API** to add a key for chat, voice, embeddings and illustrations.
+- Expand **Google Gemini** or **xAI Grok** for account sign-in or a key. If required, add your registered desktop OAuth client under **Advanced sign-in**. Google Cloud credentials and an existing Gemini CLI session are opt-in. The CLI connection expires with its current access token.
+- For **Local server**, install `pip install -e ".[local-llm]"` and start Ollama or your compatible server.
+
+**Test connection** checks model discovery. **Test and use** switches the selected credential for a provider. Sign-in does not establish subscription coverage or guarantee inference access. Google and xAI calls can incur API charges. Keepsake displays estimates based on the underlying model, and its text and image choices are independent of chat.
+
+Choose **Settings → Models** to set the chat and memory models. **Settings → Voice** controls the live voice and model. Change theme or persona in **Appearance**.
+
+### Privacy and memory
+
+- **Private** starts a text-only conversation in the current browser tab. MayaKeeps skips storage, memory retrieval, tools, and local usage logging. Leaving private mode clears the transcript. Your selected provider still receives messages and can retain or bill for them.
+- **Settings → Memory & privacy** lets you start in private mode on this browser, use local keyword search without embeddings, and opt into sending text to another connected provider when memory extraction hits a rate limit.
+- **Memories** shows a dated timeline. Edit your personal profile, review sources, or refute a memory. Undoing a newly remembered detail refutes that revision. The original journal and revision history remain available.
 
 ### Step 4 — Install & Launch the Floating Desktop Widget
 
@@ -151,12 +158,12 @@ Installers are written to `desktop/dist/`. GitHub Actions CI ([.github/workflows
 ### 2. Multi-Provider Verification, Account Sign-In & Estimated Costs
 
 <p align="center">
-  <img src="docs/media/models-drawer.png" alt="Models, Auth &amp; Voice Drawer showing ChatGPT Plan, OpenAI API Key, Active Providers &amp; Models, and Best Value presets" width="100%" />
+  <img src="docs/media/models-drawer.png" alt="MayaKeeps Settings with Google Gemini connection options" width="100%" />
 </p>
 
-- **Live Connection Verification (`POST /models/verify`):** Test **ChatGPT Plan**, **GitHub Copilot**, **OpenAI API**, **Google Gemini**, **xAI Grok**, and **Local** servers with latency readout and live clickable model chips.
+- **Test connection** checks access to the selected provider’s model list. Choose chat and memory models in **Settings → Models**.
 - **Account Sign-In + API Keys:** Supports ChatGPT OAuth, GitHub Copilot Device-Code OAuth, Google OAuth 2.0 / `gcloud` ADC, and xAI OAuth 2.0 alongside `OPENAI_API_KEY`, `GEMINI_API_KEY`, and `XAI_API_KEY`.
-- **Automatic Rate-Limit Fallback:** If your extraction model hits HTTP `429` / quota limits during CiteMem sync, MayaKeeps automatically retries and falls back to another connected provider so memory extraction never stalls.
+- **Rate limits** trigger one retry on the chosen memory provider. Switching to another connected provider requires opt-in under **Memory & privacy**.
 - **Estimated Costs & Weekly Budget Guardrails:** Tracks per-model USD cost (marking subscription plans & local models `$0.00`), shows live session cost in the header pill, and alerts when weekly spend approaches or reaches your configured cap.
 - **Best Value Presets:** One-click presets pair a flagship chat model with a fast, low-cost extraction & Keepsake model.
 
@@ -187,14 +194,14 @@ Installers are written to `desktop/dist/`. GitHub Actions CI ([.github/workflows
   </tr>
 </table>
 
-- **Decluttered Header:** Keeps **Persona Switcher**, **Search (`⌘K`/`Ctrl+K`)**, **Memory**, **Tasks**, **Scrapbook**, **Models**, and a live **Model + Cost pill** visible, grouping **Weekly Digest**, **OS Commands**, **Usage & Backup**, **Theme**, and **End Session** under **Tools ▾**.
+- **Navigation** keeps chat, search, memories, tasks, journal, scrapbook and settings together. Open **Tools** for the weekly digest, OS commands, usage, backup and session controls.
 - **Two Voice Modes:** **OpenAI Realtime Voice ("Dots")** over WebRTC with read-only tools + **$0 Free Push-to-Talk Voice (`🗣️`)** via Web Speech API that works with any provider.
 - **OS-Aware Command Suggestions:** Automatically detects macOS (`zsh`), Windows (`PowerShell`), or Linux (`bash`), tailors Maya's system prompt to your OS, and provides categorized OS commands with **Copy** and **Ask Maya** actions.
 - **Daily Companion Workflows:** Live Persona Switcher (`maya`, `coach`, `thinking-partner`, `journal-minimal`), Habit Streaks (`🔥 Nd`), 7-Day **Weekly Reflection Digest & Mood Timeline**, unified **Journal / CiteMem / Scrapbook Search**, and **One-Click Local ZIP Backup** (Markdown journals + CiteMem JSON + tasks + Keepsake metadata).
 
 ---
 
-### 4. CiteMem Memory Inspector & Direct File Upload
+### 4. Memory timeline and file import
 
 <p align="center">
   <img src="docs/media/memory-drawer.png" alt="CiteMem Memory Inspector with Upload Files Directly to Memory dropzone, Subject Profiles, and quote-backed memories" width="100%" />
@@ -215,12 +222,12 @@ flowchart LR
     DB --> SB[Keepsake Scrapbook<br/>/scrapbook/]
 ```
 
-- **Direct File Upload to Memory (`POST /memory/upload`):** Drop or select **PDF, DOCX, TXT, MD, CSV, or JSON** files directly in the Memory tab — MayaKeeps parses them in a memory-bounded subprocess, chunks them cleanly, ingests quote-backed sources into CiteMem, and syncs automatically.
+- **Direct File Upload to Memory (`POST /memory/upload`):** Drop or select **PDF, DOCX, TXT, MD, CSV, or JSON** files under **Memories → Memory details and file import** — MayaKeeps parses them in a memory-bounded subprocess, chunks them cleanly, ingests quote-backed sources into CiteMem, and syncs automatically.
 - **Verify, Inspect History & Refute:** Click **Verify** to promote asserted facts, **History** to inspect `rev 1 → rev 2 → ...`, or **Forget / Refute** to record a correction and immediately mark dependent Subject Profiles `STALE`.
 
 #### Try the CiteMem Workflow Yourself
-1. Chat a couple turns in MayaKeeps (mention your city, a project, or a favorite routine) — or drop a `.txt`/`.md`/`.pdf` note into the Memory tab.
-2. Click **Memory → Process Pending Now**.
+1. Chat a couple turns in MayaKeeps (mention your city, a project, or a favorite routine) — or drop a `.txt`/`.md`/`.pdf` note under **Memories → Memory details and file import**.
+2. Click **Memories → Sync now**.
 3. Expand **History**, click **Verify** to run CiteMem's verification policy, or click **Forget / Refute** to watch the **Subject Profile** flip immediately from `FRESH` to `STALE`.
 
 ---
@@ -237,8 +244,8 @@ flowchart LR
   <br /><sub><strong>Keepsake Sticker Drawer</strong> — reusable hand-illustrated die-cut sticker collection</sub>
 </p>
 
-- **Context-Filtered Multi-Provider & Subscription Support:** Supports **Gemini Subscription (Google Account)**, **xAI / Grok Subscription (xAI Account)**, **ChatGPT Plan**, **GitHub Copilot Subscription** (text analysis), plus **OpenAI**, **Gemini**, and **xAI** API keys with live connection verification and strict role separation — text-only models for **Journal Reading & Mood Analysis**, and image-generation models only (`gpt-image-1-mini`, `gpt-image-1`, `gemini-nano-banana-*`, `grok-2-image`, `gemini-sub-image`, `grok-sub-image`, `chatgpt-image`) for **Sticker Illustration**.
-- **Built-In Spend Summary:** Displays estimated per-day / per-sticker costs (`included in plan` for subscriptions) and Today / All-Time spend right inside Keepsake's **AI Providers & Models** modal.
+- **Manage connections** uses the same React provider controls as MayaKeeps. Separate text and image selectors keep journal analysis and illustrations independent.
+- **AI settings** displays estimated daily and per-sticker costs and spending totals.
 
 ---
 
@@ -246,8 +253,9 @@ flowchart LR
 
 Connect MayaKeeps with **Claude Desktop**, **Claude Code**, **Cursor**, **VS Code / GitHub Copilot**, **Windsurf**, **Codex**, and external MCP tool servers via the open **Model Context Protocol (MCP)**:
 
-- **Expose MayaKeeps as an MCP Server:** Run over stdio (`python -m mayakeeps.mcp_server` / `mayakeeps-mcp`) or loopback Streamable HTTP (`http://127.0.0.1:8765/mcp`). Defaults to **Read-Only** (`mayakeeps_search_memories`, `mayakeeps_get_profile`, `mayakeeps_list_tasks`, `mayakeeps_recent_journal`, plus MCP resources), with an explicit **Allow Write Tools** toggle (`mayakeeps_add_todo`, `mayakeeps_add_habit`, `mayakeeps_add_reminder`, `mayakeeps_log_note`).
-- **Optional Bearer Token Auth & Audit Log:** Enable **Require Bearer Token** in the **Models → MCP Agent Bridge** panel (or set `MAYAKEEPS_MCP_TOKEN`) to protect `POST /mcp` with a rotatable local bearer token, and monitor inbound/outbound MCP tool calls in the live **Recent MCP Audit Log**.
+- **Settings → Integrations** controls access. New installations start disabled. Enable the server, expand Cursor, Google Antigravity, Claude Desktop or VS Code and choose permissions. Grant access and merge the copied entry into that client’s MCP configuration. The JSON contains a private token. Replacing or revoking a grant invalidates the old token.
+- **Permissions** cover tasks, memories and profile, recent user messages, and adding tasks or notes. Writes also require the server-wide write switch. Pausing the server retains grants. The audit log identifies the client for tool and resource requests.
+- **Existing installations** must reconnect any tokenless clients. For manual access set `MAYAKEEPS_CLIENT_TOKEN` on the stdio process or send an HTTP bearer token to `http://127.0.0.1:8765/mcp`. The manual token grants tasks and memories, plus writes when enabled. Recent journal access requires a named grant. Set `MAYAKEEPS_MCP_TOKEN` to override the manual server token. The web token is separate.
 - **Control External MCP Servers Safely:** Add any external stdio or HTTP MCP server—or use built-in one-click presets (**Filesystem**, **GitHub**, **Web Fetch**, **Notion**, **Obsidian**)—discover its tools, and let Maya call them through MayaKeeps' approval gate (`needs_approval=True`) with sanitized child environments.
 
 ---
@@ -307,7 +315,7 @@ All environment variables are optional (see [`.env.example`](.env.example)):
 pip install -e ".[local-llm]"
 ```
 
-Select **Local** in the **Models** drawer (optionally set `OLLAMA_HOST` or `MAYAKEEPS_CHAT_OPENAI_URL`).
+Select **Local** in the **Settings → Models** panel (optionally set `OLLAMA_HOST` or `MAYAKEEPS_CHAT_OPENAI_URL`).
 
 ---
 
@@ -316,7 +324,7 @@ Select **Local** in the **Models** drawer (optionally set `OLLAMA_HOST` or `MAYA
 - **Local-first & offline typography:** All journals, CiteMem memories, Keepsake data, UI fonts (`Spectral`, `Instrument Sans`, `Caveat`, `Fraunces`, `Lora`, `Plus Jakarta Sans`), and full-color emojis (`Noto Color Emoji`) are bundled and served locally — zero external font requests.
 - **Hardened networking & Electron shell:** Loopback-only binding unless `MAYAKEEPS_WEB_TOKEN` is set; loopback-only Keepsake CORS; baseline HTTP security headers (`nosniff`, `SAMEORIGIN`, `no-referrer`); GZip compression; Electron `sandbox: true`, `contextIsolation: true`, `will-navigate` lock, and origin-scoped microphone permissions. See [SECURITY.md](SECURITY.md).
 - **Credential security:** UI-saved tokens/keys use Windows DPAPI on Windows and `0o600` per-user files on macOS/Linux, and are never exported in ZIP backups.
-- **Run tests (47 tests covering CiteMem, Web API, Keepsake, Cross-Platform OS checks, Security & Memory Leaks):**
+- **Run the test suite**
   ```bash
   pip install -e ".[dev]"
   pytest -v

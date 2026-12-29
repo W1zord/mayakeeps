@@ -249,7 +249,7 @@ def _fallback_extraction_candidates(selected: dict) -> list[tuple[str, str]]:
 def chat_once(messages: list[dict]) -> str:
     """Non-streaming completion for CiteMem extraction, profiles, summaries, and action items.
 
-    Includes brief retry + automatic fallback to another connected provider on rate-limit/quota errors.
+    Includes brief retry + optional fallback to another connected provider on rate-limit/quota errors.
     """
     selected = chatgpt.settings()
     provider = selected["extraction_provider"]
@@ -268,7 +268,9 @@ def chat_once(messages: list[dict]) -> str:
         except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, grok.GrokError, copilot.CopilotError) as retry_exc:
             if not _is_rate_limit_error(retry_exc):
                 raise
-            # Automatically fall back to another connected provider so memory sync doesn't stall
+            from . import companion
+            if not companion.get_preferences()["allow_extraction_fallback"]:
+                raise
             for fb_prov, fb_model in _fallback_extraction_candidates(selected):
                 try:
                     return _call_once_provider(fb_prov, fb_model, messages)
@@ -295,7 +297,8 @@ def active_embedding_info() -> dict:
     - 'ollama' if MAYAKEEPS_EMBEDDING_PROVIDER=ollama -> hybrid retrieval
     - 'lexical' otherwise (ChatGPT subscription only) -> zero-config CiteMem lexical retrieval
     """
-    pref = config.EMBEDDING_PROVIDER
+    from . import companion
+    pref = "lexical" if companion.get_preferences()["lexical_only"] else config.EMBEDDING_PROVIDER
     if pref == "lexical" or pref == "none":
         return {"provider": "lexical", "model": "built-in lexical", "retrieval_mode": "lexical"}
     if pref in ("auto", "openai") and openai_api.has_key():
@@ -374,7 +377,7 @@ def local_available_models() -> list[dict]:
         ) from exc
 
 
-def verify_provider(provider: str) -> dict:
+def verify_provider(provider: str, *, key_only: bool = False) -> dict:
     """Verify live connectivity to a provider and return its available models."""
     prov = (provider or "").strip().lower()
     if prov not in chatgpt.VALID_PROVIDERS:
@@ -400,9 +403,9 @@ def verify_provider(provider: str) -> dict:
         elif prov == "openai":
             models = openai_api.available_models()
         elif prov == "gemini":
-            models = gemini.available_models()
+            models = gemini._fetch_models({"x-goog-api-key": gemini.api_key()}) if key_only else gemini.available_models()
         elif prov == "grok":
-            models = grok.available_models()
+            models = grok._fetch_models(grok.api_key()) if key_only else grok.available_models()
         elif prov == "copilot":
             models = copilot.available_models()
         else:

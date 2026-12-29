@@ -697,6 +697,29 @@ def memory_history(subject: str, key: str, *, path: Optional[Path] = None) -> li
         mem.close()
 
 
+def save_profile_note(text: str, revision: int) -> dict:
+    """Store the user's own profile separately from generated summaries."""
+    text = text.strip()
+    if not text or len(text) > 1000:
+        raise ValueError("Enter a profile of 1 to 1000 characters.")
+    mem, _ = open_memory()
+    try:
+        history = mem.history("friend", "personal_profile")
+        current = history[-1] if history else {}
+        if current.get("revision", 0) != revision:
+            raise ValueError("Your profile changed. Reopen Memories before editing.")
+        now = max(time.time(), current.get("observed_at", 0) + 1)
+        source = f"profile:{time.time_ns()}"
+        mem.ingest(source, text, subject="friend", origin="user", observed_at=now)
+        return dict(mem.revise({
+            "subject": "friend", "key": "personal_profile", "text": text,
+            "kind": "fact", "status": "asserted", "expected_revision": revision,
+            "evidence": [{"source_id": source, "quote": text}],
+        }))
+    finally:
+        mem.close()
+
+
 def verify_memory(subject: str, key: str, *, reason: str = "Confirmed by user", path: Optional[Path] = None) -> dict:
     mem, _ = open_memory(path=path)
     try:
@@ -722,6 +745,7 @@ def refute_memory(
     subject: str,
     key: str,
     *,
+    expected_revision: int | None = None,
     reason: str = "User marked this memory as no longer accurate.",
     path: Optional[Path] = None,
 ) -> dict:
@@ -732,6 +756,8 @@ def refute_memory(
         if not hist:
             raise ValidationError(f"Memory '{subject}:{key}' not found.")
         current = hist[-1]
+        if expected_revision is not None and current["revision"] != expected_revision:
+            raise ValueError("Memory has changed. Review its latest revision first.")
         now_ts = max(time.time(), current["observed_at"] + 1.0)
         corr_id = f"user-correction:{subject}:{key}:{int(now_ts * 1000)}"
         corr_text = f"Correction: forget/refute {key} — {reason.strip()}"

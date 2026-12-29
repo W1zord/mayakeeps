@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 from . import mcp_bridge
@@ -25,7 +26,7 @@ def main() -> None:
             sys.stdout.flush()
             continue
 
-        reply = mcp_bridge.handle_jsonrpc(msg)
+        reply = mcp_bridge.handle_jsonrpc(msg, token=os.getenv("MAYAKEEPS_CLIENT_TOKEN", ""))
         if reply is not None:
             sys.stdout.write(json.dumps(reply) + "\n")
             sys.stdout.flush()

@@ -19,7 +19,7 @@ import uuid
 
 import httpx
 
-from . import config, secret_store, usage
+from . import config, provider_auth, secret_store, usage
 
 MODEL = "gemini-2.5-flash"
 API = "https://generativelanguage.googleapis.com/v1beta"
@@ -220,108 +220,42 @@ def _oauth_headers() -> dict | None:
 
 
 def has_oauth() -> bool:
-    return bool(_read_oauth())
+    return provider_auth.usable(_read_oauth(), _adc_path() is not None)
 
 
 def oauth_headers() -> dict:
     """Return Bearer headers strictly from the signed-in Google account / ADC (never API key)."""
     headers = _oauth_headers()
     if not headers:
-        raise GeminiError("Sign in with Google first to use your Gemini subscription.")
+        raise GeminiError("Sign in with Google first to use the Gemini API.")
     return headers
 
 
 def _auth_headers() -> dict:
-    try:
-        return {"x-goog-api-key": api_key()}
-    except GeminiError:
-        oauth_h = _oauth_headers()
-        if oauth_h:
-            return oauth_h
-        raise
+    if status()["auth_mode"] == "oauth":
+        return oauth_headers()
+    return {"x-goog-api-key": api_key()}
 
 
 def status() -> dict:
-    cid, _ = _oauth_client_config()
-    adc_avail = _adc_path() is not None
-    gcloud_avail = _gcloud_bin() is not None
-    oauth = _read_oauth()
-    oauth_connected = bool(oauth)
-    oauth_email = oauth.get("email", "") if oauth else ""
-    env_val, env_name = _env_key()
-    if env_val:
-        return {
-            "connected": True,
-            "source": "env",
-            "auth_mode": "api_key",
-            "env_var": env_name,
-            "email": oauth_email,
-            "oauth_connected": oauth_connected,
-            "oauth_email": oauth_email,
-            "oauth_configured": bool(cid),
-            "adc_available": adc_avail,
-            "gcloud_available": gcloud_avail,
-            "login": dict(_login),
-            "default_model": MODEL,
-            "manage_url": MANAGE_URL,
-        }
-    has_saved = False
-    root = state_dir()
-    try:
-        if (root / "credentials.bin").exists():
-            with secret_store.locked(root):
-                has_saved = bool(
-                    (secret_store.read_json(root, "credentials.bin", protected=True).get("api_key") or "").strip()
-                )
-    except (secret_store.SecretStoreError, OSError):
-        has_saved = False
-    if has_saved:
-        return {
-            "connected": True,
-            "source": "saved",
-            "auth_mode": "api_key",
-            "env_var": "",
-            "email": oauth_email,
-            "oauth_connected": oauth_connected,
-            "oauth_email": oauth_email,
-            "oauth_configured": bool(cid),
-            "adc_available": adc_avail,
-            "gcloud_available": gcloud_avail,
-            "login": dict(_login),
-            "default_model": MODEL,
-            "manage_url": MANAGE_URL,
-        }
-    if oauth:
-        return {
-            "connected": True,
-            "source": oauth.get("source", "oauth"),
-            "auth_mode": "oauth",
-            "oauth_connected": True,
-            "oauth_email": oauth_email,
-            "env_var": "",
-            "email": oauth.get("email", ""),
-            "oauth_configured": bool(cid),
-            "adc_available": adc_avail,
-            "gcloud_available": gcloud_avail,
-            "login": dict(_login),
-            "default_model": MODEL,
-            "manage_url": MANAGE_URL,
-        }
-    return {
-        "connected": False,
-        "source": "",
-        "auth_mode": "",
-        "env_var": "",
-        "email": "",
-        "oauth_connected": False,
-        "oauth_email": "",
-        "oauth_configured": bool(cid),
-        "adc_available": adc_avail,
-        "gcloud_available": gcloud_avail,
-        "login": dict(_login),
-        "default_model": MODEL,
-        "manage_url": MANAGE_URL,
-    }
+    return provider_auth.describe(
+        state_dir(), _read_oauth(), _env_key()[1], client_id=_oauth_client_config()[0],
+        login=_login, default_model=MODEL, manage_url=MANAGE_URL,
+        adc_available=_adc_path() is not None, gcloud_available=_gcloud_bin() is not None,
+        cli_available=(Path.home() / ".gemini" / "oauth_creds.json").is_file(),
+    )
+
+
+def _connect_account(acc: dict) -> list[dict]:
+    """Validate this exact credential before replacing any working connection."""
+    headers = {"Authorization": "Bearer " + acc["access_token"]}
+    if acc.get("quota_project_id"):
+        headers["x-goog-user-project"] = acc["quota_project_id"]
+    models = _fetch_models(headers)
+    with secret_store.locked(state_dir()):
+        secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
+    provider_auth.select(state_dir(), "oauth")
+    return models
 
 
 def disconnect_oauth() -> None:
@@ -331,34 +265,29 @@ def disconnect_oauth() -> None:
     _login.update(state="idle", message="")
 
 
-def begin_login() -> dict:
+def begin_login(source: str = "browser") -> dict:
     """Start Google OAuth 2.0 PKCE browser sign-in or link local gcloud ADC credentials."""
     cid, csec = _oauth_client_config()
-    if not cid:
+    if source == "cli":
         cli_p = _gemini_cli_creds_path()
-        if cli_p:
-            try:
-                cli_data = json.loads(cli_p.read_text(encoding="utf-8"))
-                tok = (cli_data.get("access_token") or "").strip()
-                if tok:
-                    acc = {
-                        "source": "gemini_cli",
-                        "access_token": tok,
-                        "refresh_token": (cli_data.get("refresh_token") or "").strip(),
-                        "expires_at": float(cli_data.get("expiry_date") or (time.time() + 3000)) / (1000.0 if float(cli_data.get("expiry_date") or 0) > 1e12 else 1.0),
-                        "email": "Gemini CLI Account",
-                    }
-                    with secret_store.locked(state_dir()):
-                        secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
-                    models = available_models()
-                    from . import chatgpt
-
-                    chatgpt.auto_select_if_unconfigured("gemini", models[0]["id"] if models else MODEL)
-                    _login.update(state="connected", message="Connected via Gemini CLI sign-in.")
-                    return {"connected": True, "source": "gemini_cli"}
-            except Exception:
-                pass
-        adc_p = _adc_path()
+        if not cli_p:
+            raise GeminiError("Sign in to Gemini CLI first.")
+        cli = json.loads(cli_p.read_text(encoding="utf-8"))
+        try:
+            expiry = float(cli.get("expiry_date") or 0)
+        except (TypeError, ValueError) as exc:
+            raise GeminiError("Refresh your Gemini CLI session, then reconnect.") from exc
+        acc = {"source": "gemini_cli", "access_token": cli.get("access_token"),
+               "expires_at": expiry / 1000 if expiry > 1e12 else expiry, "email": "Gemini CLI"}
+        if not provider_auth.usable(acc):
+            raise GeminiError("Refresh your Gemini CLI session, then reconnect.")
+        models = _connect_account(acc)
+        from . import chatgpt
+        chatgpt.auto_select_if_unconfigured("gemini", models[0]["id"] if models else MODEL)
+        _login.update(state="connected", message="Connected via Gemini CLI.")
+        return {"connected": True, "source": "gemini_cli"}
+    if source == "gcloud" or not cid:
+        adc_p = _adc_path() if source == "gcloud" else None
         if adc_p:
             adc = json.loads(adc_p.read_text(encoding="utf-8"))
             tokens = _refresh_google_token(adc["client_id"], adc.get("client_secret", ""), adc["refresh_token"])
@@ -367,17 +296,16 @@ def begin_login() -> dict:
                 "access_token": tokens["access_token"],
                 "expires_at": time.time() + int(tokens.get("expires_in", 3600)),
                 "email": adc.get("quota_project_id") or "Google Cloud ADC",
+                "quota_project_id": adc.get("quota_project_id"),
             }
-            with secret_store.locked(state_dir()):
-                secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
-            models = available_models()
+            models = _connect_account(acc)
             from . import chatgpt
 
             chatgpt.auto_select_if_unconfigured("gemini", models[0]["id"] if models else MODEL)
             _login.update(state="connected", message="Connected via Google Cloud ADC.")
             return {"connected": True, "source": "gcloud_adc"}
         gcloud_exe = _gcloud_bin()
-        if gcloud_exe:
+        if gcloud_exe and source == "gcloud":
             _login.update(state="pending", message="Opening Google sign-in via gcloud...")
 
             def _run_gcloud():
@@ -403,10 +331,9 @@ def begin_login() -> dict:
                         "access_token": tokens["access_token"],
                         "expires_at": time.time() + int(tokens.get("expires_in", 3600)),
                         "email": adc.get("quota_project_id") or "Google Cloud ADC",
+                        "quota_project_id": adc.get("quota_project_id"),
                     }
-                    with secret_store.locked(state_dir()):
-                        secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
-                    models = available_models()
+                    models = _connect_account(acc)
                     from . import chatgpt
 
                     chatgpt.auto_select_if_unconfigured("gemini", models[0]["id"] if models else MODEL)
@@ -478,9 +405,7 @@ def begin_login() -> dict:
                     "expires_at": time.time() + int(tokens.get("expires_in", 3600)),
                     "email": email,
                 }
-                with secret_store.locked(state_dir()):
-                    secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
-                models = available_models()
+                models = _connect_account(acc)
                 from . import chatgpt
 
                 chatgpt.auto_select_if_unconfigured("gemini", models[0]["id"] if models else MODEL)
@@ -590,6 +515,8 @@ def _fetch_models(headers: dict) -> list[dict]:
 
 
 def save_key(key: str) -> None:
+    if _env_key()[0]:
+        raise GeminiError("Remove the environment key before saving a different key.")
     cleaned = (key or "").strip()
     if not cleaned:
         raise GeminiError("Enter a Gemini API key.")
@@ -597,6 +524,7 @@ def save_key(key: str) -> None:
     root = state_dir()
     with secret_store.locked(root):
         secret_store.write_json(root, "credentials.bin", {"api_key": cleaned}, protected=True)
+    provider_auth.select(root, "api_key")
     from . import chatgpt
     picked = models[0]["id"] if models else MODEL
     chatgpt.auto_select_if_unconfigured("gemini", picked)

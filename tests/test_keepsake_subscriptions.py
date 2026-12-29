@@ -14,13 +14,13 @@ def test_keepsake_catalog_includes_gemini_and_grok_subscriptions():
 
     assert ("gemini_sub", "gemini-sub-plan") in text_ids
     assert ("grok_sub", "grok-sub-plan") in text_ids
-    assert text_ids[("gemini_sub", "gemini-sub-plan")]["est_per_day_usd"] == 0.0
-    assert text_ids[("grok_sub", "grok-sub-plan")]["est_per_day_usd"] == 0.0
+    assert text_ids[("gemini_sub", "gemini-sub-plan")]["est_per_day_usd"] > 0.0
+    assert text_ids[("grok_sub", "grok-sub-plan")]["est_per_day_usd"] > 0.0
 
     assert ("gemini_sub", "gemini-sub-image") in img_ids
     assert ("grok_sub", "grok-sub-image") in img_ids
-    assert img_ids[("gemini_sub", "gemini-sub-image")]["per_image_usd"] == 0.0
-    assert img_ids[("grok_sub", "grok-sub-image")]["per_image_usd"] == 0.0
+    assert img_ids[("gemini_sub", "gemini-sub-image")]["per_image_usd"] > 0.0
+    assert img_ids[("grok_sub", "grok-sub-image")]["per_image_usd"] > 0.0
 
 
 def test_keepsake_health_and_settings_support_subscription_providers(tmp_path, monkeypatch):
@@ -48,8 +48,8 @@ def test_keepsake_health_and_settings_support_subscription_providers(tmp_path, m
     ).json()
     assert patched["settings"]["text_provider"] == "gemini_sub"
     assert patched["settings"]["image_provider"] == "grok_sub"
-    assert patched["pricing"]["analysis_est_usd"] == 0.0
-    assert patched["pricing"]["image_1k_usd"] == 0.0
+    assert patched["pricing"]["analysis_est_usd"] > 0.0
+    assert patched["pricing"]["image_1k_usd"] > 0.0
 
 
 def test_oauth_helpers_do_not_silently_use_api_keys(tmp_path, monkeypatch):

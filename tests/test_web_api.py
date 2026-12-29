@@ -406,7 +406,7 @@ def test_scrapbook_providers_verify_and_context_filtered_models(client, monkeypa
     monkeypatch.setattr(
         web.providers,
         "verify_provider",
-        lambda prov: {
+        lambda prov, **kwargs: {
             "ok": True,
             "provider": prov,
             "latency_ms": 42,
@@ -534,5 +534,116 @@ def test_memory_file_upload_and_rate_limit_fallback(client, monkeypatch):
         lambda *a, **kw: (_ for _ in ()).throw(web.gemini.GeminiError("Gemini rate limit or quota reached.")),
     )
     monkeypatch.setattr(web.chatgpt, "stream", lambda *a, **kw: iter(['{"complete": true}']))
+    with pytest.raises(web.gemini.GeminiError):
+        web.providers.chat_once([{"role": "user", "content": "extract"}])
+    client.patch("/preferences", json={"allow_extraction_fallback": True})
     out = web.providers.chat_once([{"role": "user", "content": "extract"}])
     assert out == '{"complete": true}'
+
+
+def test_private_chat_has_no_journal_memory_or_tools(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(web.providers, "chat_stream", lambda messages: sent.extend(messages) or iter(["Private reply"]))
+    before = client.get("/session").json()
+    response = client.post("/chat/private", json={
+        "message": "new secret",
+        "history": [{"role": "system", "content": "ignored"}, {"role": "user", "content": "past secret"}],
+    })
+    assert "Private reply" in response.text and '"private": true' in response.text
+    assert [m["role"] for m in sent] == ["system", "user", "user"]
+    assert sent[-2]["content"] == "past secret"
+    assert client.get("/session").json() == before
+    assert citemem_store.memory_status()["total_sources"] == 0
+
+
+def test_profile_revisions_and_stale_undo(client):
+    text = "I grow orchids."
+    first = client.put("/memory/profile", json={"text": text, "revision": 0}).json()["record"]
+    assert first["evidence"][0]["quote"] == text
+    assert client.put("/memory/profile", json={"text": "I grow roses.", "revision": 1}).status_code == 200
+    undo = {"subject": "friend", "key": first["key"], "revision": 1}
+    assert client.post("/memory/refute", json=undo).status_code == 400
+    assert client.post("/memory/refute", json={**undo, "revision": 2}).status_code == 200
+    assert client.get("/memory/list").json()["records"] == []
+    assert len(client.get("/memory/history", params={"subject": "friend", "key": first["key"]}).json()["history"]) == 3
+
+
+@pytest.mark.parametrize("provider", ["gemini", "grok"])
+def test_explicit_account_validation_and_switch(client, monkeypatch, provider):
+    module = getattr(web, provider)
+    fetched = []
+    monkeypatch.setattr(module, "_fetch_models", lambda cred: fetched.append(cred) or [{"id": "demo"}])
+    module.save_key("test-api")
+    acc = {"access_token": "demo-account", "email": "test@example.invalid", "expires_at": time.time() + 3600}
+    module._connect_account(acc)
+    module.available_models()
+    assert fetched[-1] == fetched[-2] == ({"Authorization": "Bearer demo-account"} if provider == "gemini" else "demo-account")
+    assert module.status()["email"] == "test@example.invalid"
+    path = f"/models/{provider}/credential/"
+    result = client.post(path + "api_key").json()
+    assert result["auth_mode"] == "api_key" and result["email"] == ""
+    assert result["oauth_connected"] and result["key_available"]
+    module.available_models()
+    assert fetched[-1] == ({"x-goog-api-key": "test-api"} if provider == "gemini" else "test-api")
+    assert client.post(path + "oauth").json()["auth_mode"] == "oauth"
+    assert not client.post(path + "oauth?remove=true").json()["connected"]
+    assert module.status()["key_available"]
+
+
+def test_expired_cli_cannot_fall_back_to_api_key(client, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(web.gemini, "_read_oauth", lambda: {
+        "source": "gemini_cli", "access_token": "old", "expires_at": time.time() - 1,
+    })
+    web.provider_auth.select(web.gemini.state_dir(), "oauth")
+    st = web.gemini.status()
+    assert st["oauth_expired"] and not st["connected"]
+    assert not web.gemini.has_oauth()
+    with pytest.raises(web.gemini.GeminiError):
+        web.gemini._auth_headers()
+
+
+def test_settings_bundle_and_onboarding(client):
+    shell = client.get("/").text
+    assert "Choose an AI provider" in shell
+    assert "settings-tabs" in shell
+    bundle = client.get("/scrapbook/assets/settings.js")
+    assert bundle.status_code == 200 and "mountSettings" in bundle.text
+
+
+def test_profile_in_digest_search_backup_and_mcp(client):
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    text = "I enjoy growing orchids"
+    assert client.put("/memory/profile", json={"text": text, "revision": 0}).status_code == 200
+    assert client.get("/digest/weekly").json()["memories"]["recent_facts"][0]["quote"] == text
+    assert client.get("/search?q=orchids").json()["memories"][0]["quote"] == text
+    with ZipFile(BytesIO(client.get("/export/backup").content)) as archive:
+        backup = json.loads(archive.read("memory/citemem_memories.json"))
+        assert backup["friend"][0]["text"] == text
+    client.patch("/api/mcp/server", json={"enabled": True})
+    token = client.post("/api/mcp/grants/antigravity", json={"scopes": ["memory"]}).json()["token"]
+    result = client.post("/mcp", headers={"Authorization": f"Bearer {token}"}, json={
+        "id": 1, "method": "resources/read", "params": {"uri": "mayakeeps://profile/friend"},
+    })
+    assert result.json()["result"]["contents"][0]["text"] == text
+
+
+@pytest.mark.parametrize("provider", ["gemini", "grok"])
+def test_failed_reconnect_preserves_previous_credentials(client, monkeypatch, provider):
+    module = getattr(web, provider)
+    monkeypatch.setattr(module, "_fetch_models", lambda _: [{"id": "test-model"}])
+    module.save_key("working-key")
+    module._connect_account({"access_token": "working", "expires_at": time.time() + 3600})
+
+    def deny(value):
+        assert "invalid" in str(value)
+        raise RuntimeError("denied")
+
+    monkeypatch.setattr(module, "_fetch_models", deny)
+    with pytest.raises(RuntimeError, match="denied"):
+        module._connect_account({"access_token": "invalid"})
+    assert module._read_oauth()["access_token"] == "working"
+    assert module.api_key() == "working-key"
+    assert module.status()["auth_mode"] == "oauth"

@@ -1,3 +1,4 @@
+import { Connections } from "./Connections";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -38,7 +39,7 @@ const VALID_THEMES: ThemeName[] = ["paper", "botanical", "warm", "antigravity", 
 function getInitialTheme(): ThemeName {
   try {
     const saved =
-      localStorage.getItem("keepsake_theme") || localStorage.getItem("maya_theme") || "paper";
+      localStorage.getItem("keepsake_theme") || localStorage.getItem("mayakeeps_theme") || localStorage.getItem("maya_theme") || "paper";
     if (VALID_THEMES.includes(saved as ThemeName)) return saved as ThemeName;
   } catch {
     // ignore
@@ -86,8 +87,8 @@ export default function App() {
     preview?: string;
   } | null>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-  const [modelsOpen, setModelsOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(location.hash === "#journal");
+  const [modelsOpen, setModelsOpen] = useState(location.hash === "#models");
   const [aiSettings, setAiSettings] = useState<AISettings>({
     text_provider: "gemini",
     text_model: "gemini-4-hydrogen",
@@ -307,6 +308,7 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     try {
       localStorage.setItem("keepsake_theme", theme);
+      if (theme !== "botanical") localStorage.setItem("mayakeeps_theme", theme);
     } catch {
       // ignore
     }
@@ -761,17 +763,25 @@ export default function App() {
               ? `Enter code ${r.user_code} at ${r.url} to finish ${label} sign-in...`
               : `Complete ${label} sign-in in your browser...`
           );
+        }
+        if (r.url || r.pending) {
           let tries = 0;
           const timer = window.setInterval(async () => {
             tries += 1;
-            if (tries > 90) {
+            if (tries > 155) {
+              setAccountMsg("Sign-in timed out. Try again.");
               window.clearInterval(timer);
               return;
             }
             try {
               const fresh = await api.health();
-              const info = fresh.provider_auth?.[provider];
-              if (info?.connected) {
+              const info = fresh.provider_auth?.[provider === "gemini" || provider === "grok" ? provider + "_sub" : provider];
+              if (info?.login?.state === "error" || info?.login?.state === "idle") {
+                window.clearInterval(timer);
+                setAccountMsg(info.login.message || "Sign-in timed out. Try again.");
+                return;
+              }
+              if (info?.connected && info.login?.state !== "pending") {
                 window.clearInterval(timer);
                 setHealth(fresh);
                 setAccountMsg(`Signed in to ${label}${info.email ? ` (${info.email})` : ""}!`);
@@ -873,7 +883,7 @@ export default function App() {
               setDraftAiSettings(aiSettings);
               setModelsOpen(true);
             }}
-            title="Switch AI provider & models (Gemini / OpenAI)"
+            title="Connections and models"
           >
             <SlidersHorizontal size={13} /> {activeImageLabel}
           </button>
@@ -965,26 +975,26 @@ export default function App() {
       {modelsOpen && health?.providers && (
         <Modal titleId="models-modal-title" onClose={() => setModelsOpen(false)}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <h2 id="models-modal-title" style={{ margin: 0 }}>AI Providers &amp; Models</h2>
+              <h2 id="models-modal-title" style={{ margin: 0 }}>AI settings</h2>
               <button
                 className="btn"
                 disabled={verifyingProviders}
                 onClick={handleVerifyProviders}
                 style={{ fontSize: "0.78rem", padding: "5px 10px" }}
               >
-                {verifyingProviders ? "Verifying..." : "Verify & Refresh Models"}
+                {verifyingProviders ? "Verifying..." : "Refresh models"}
               </button>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: "0.78rem" }}>
               {[
-                { key: "gemini_sub", label: "Gemini Subscription", ok: Boolean(health.gemini_sub_configured) },
-                { key: "grok_sub", label: "xAI Subscription", ok: Boolean(health.grok_sub_configured) },
+                { key: "gemini_sub", label: "Google account", ok: Boolean(health.gemini_sub_configured) },
+                { key: "grok_sub", label: "xAI account", ok: Boolean(health.grok_sub_configured) },
                 { key: "copilot", label: "GitHub Copilot", ok: Boolean(health.copilot_configured) },
                 { key: "chatgpt", label: "ChatGPT Plan", ok: Boolean(health.chatgpt_configured) },
                 { key: "openai", label: "OpenAI API", ok: Boolean(health.openai_configured) },
                 { key: "gemini", label: "Gemini API", ok: Boolean(health.gemini_configured) },
                 { key: "grok", label: "xAI / Grok API", ok: Boolean(health.grok_configured) },
-              ].map((p) => {
+              ].filter(p => p.ok || verifyMap[p.key]).map((p) => {
                 const v = verifyMap[p.key];
                 const auth = health.provider_auth?.[p.key];
                 const modeTag = auth?.connected
@@ -992,7 +1002,7 @@ export default function App() {
                     ? auth.email
                       ? `Account: ${auth.email}`
                       : "Account"
-                    : "API"
+                    : ""
                   : "";
                 const isErr = v && !v.ok;
                 const isOk = v ? v.ok : p.ok;
@@ -1022,6 +1032,17 @@ export default function App() {
               })}
             </div>
 
+            {IS_EMBEDDED_IN_MAYA ? (
+              <details>
+                <summary style={{cursor:"pointer"}}>Manage connections</summary>
+                <Connections onChange={async () => {
+                  setVerifyMap({});
+                  const fresh = await api.health();
+                  setHealth(fresh);
+                  if (fresh.settings) {setAiSettings(fresh.settings); setDraftAiSettings(fresh.settings);}
+                }}/>
+              </details>
+            ) : (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
               <button
                 className="btn"
@@ -1029,11 +1050,11 @@ export default function App() {
                 onClick={() => handleAccountLogin("gemini")}
               >
                 {health.gemini_sub_configured
-                  ? "Reconnect Google (Gemini Sub)"
+                  ? "Reconnect Google (Gemini)"
                   : health.provider_auth?.gemini?.adc_available &&
                     !health.provider_auth?.gemini?.oauth_configured
                   ? "Connect Google (ADC)"
-                  : "Sign in with Google (Gemini Sub)"}
+                  : "Sign in with Google (Gemini)"}
               </button>
               <button
                 className="btn"
@@ -1041,8 +1062,8 @@ export default function App() {
                 onClick={() => handleAccountLogin("grok")}
               >
                 {health.grok_sub_configured
-                  ? "Reconnect xAI (Grok Sub)"
-                  : "Sign in with xAI (Grok Sub)"}
+                  ? "Reconnect xAI (Grok)"
+                  : "Sign in with xAI (Grok)"}
               </button>
               <button
                 className="btn"
@@ -1058,7 +1079,7 @@ export default function App() {
               >
                 {health.chatgpt_configured ? "Reconnect ChatGPT" : "Sign in with ChatGPT"}
               </button>
-            </div>
+            </div>)}
             {accountMsg && (
               <div style={{ fontSize: "0.76rem", color: "var(--ink-soft)" }}>{accountMsg}</div>
             )}
@@ -1088,7 +1109,7 @@ export default function App() {
             )}
 
             <label className="field-label">
-              Journal Reader &amp; Mood Analysis Model (text models only)
+              Journal reading and mood
               <select
                 className="field-input"
                 value={draftAiSettings.text_model}
@@ -1130,7 +1151,7 @@ export default function App() {
             </label>
 
             <label className="field-label">
-              Sticker Illustrator Model (image generation models only)
+              Sticker illustrations
               <select
                 className="field-input"
                 value={draftAiSettings.image_model}
@@ -1172,16 +1193,8 @@ export default function App() {
             </label>
 
             <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--ink-soft)" }}>
-              Mix &amp; match freely across OpenAI, Gemini, Grok, and ChatGPT Plan. Manage API keys
-              and Google / xAI / ChatGPT account sign-ins in MayaKeeps{" "}
-              {IS_EMBEDDED_IN_MAYA ? (
-                <a href="/" style={{ color: "inherit", fontWeight: 600 }}>
-                  Models
-                </a>
-              ) : (
-                <strong>Models</strong>
-              )}
-              .
+              Prices are estimates. Google and xAI account access may incur API charges.
+              Verify billing with your provider. The model choices here apply only to Keepsake.
             </p>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

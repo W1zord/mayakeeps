@@ -20,7 +20,7 @@ import uuid
 
 import httpx
 
-from . import config, secret_store, usage
+from . import config, provider_auth, secret_store, usage
 
 API = "https://api.x.ai/v1"
 MANAGE_URL = "https://console.x.ai/"
@@ -164,14 +164,14 @@ def _refresh_xai_token(issuer: str, client_id: str, client_secret: str, refresh_
 
 
 def has_oauth() -> bool:
-    return bool(_read_oauth())
+    return provider_auth.usable(_read_oauth())
 
 
 def oauth_token() -> str:
     """Return Bearer token strictly from the signed-in xAI account (never API key)."""
     acc = _read_oauth()
     if not acc:
-        raise GrokError("Sign in with xAI first to use your xAI subscription.")
+        raise GrokError("Sign in with xAI first to use the xAI API.")
     if time.time() >= acc.get("expires_at", 0) - 60 or not acc.get("access_token"):
         if not acc.get("refresh_token") or not acc.get("client_id"):
             raise GrokError("xAI sign-in expired. Sign in with xAI again.")
@@ -191,83 +191,23 @@ def oauth_token() -> str:
 
 
 def _auth_token() -> str:
-    try:
-        return api_key()
-    except GrokError:
-        return oauth_token()
+    return oauth_token() if status()["auth_mode"] == "oauth" else api_key()
 
 
 def status() -> dict:
-    cid, _, _ = _oauth_client_config()
-    oauth = _read_oauth()
-    oauth_connected = bool(oauth)
-    oauth_email = oauth.get("email", "") if oauth else ""
-    env_val, env_name = _env_key()
-    if env_val:
-        return {
-            "connected": True,
-            "source": "env",
-            "auth_mode": "api_key",
-            "env_var": env_name,
-            "email": oauth_email,
-            "oauth_connected": oauth_connected,
-            "oauth_email": oauth_email,
-            "oauth_configured": bool(cid),
-            "login": dict(_login),
-            "default_model": MODEL,
-            "manage_url": MANAGE_URL,
-        }
-    has_saved = False
-    root = state_dir()
-    try:
-        if (root / "credentials.bin").exists():
-            with secret_store.locked(root):
-                has_saved = bool(
-                    (secret_store.read_json(root, "credentials.bin", protected=True).get("api_key") or "").strip()
-                )
-    except (secret_store.SecretStoreError, OSError):
-        has_saved = False
-    if has_saved:
-        return {
-            "connected": True,
-            "source": "saved",
-            "auth_mode": "api_key",
-            "env_var": "",
-            "email": oauth_email,
-            "oauth_connected": oauth_connected,
-            "oauth_email": oauth_email,
-            "oauth_configured": bool(cid),
-            "login": dict(_login),
-            "default_model": MODEL,
-            "manage_url": MANAGE_URL,
-        }
-    if oauth:
-        return {
-            "connected": True,
-            "source": "oauth",
-            "auth_mode": "oauth",
-            "env_var": "",
-            "email": oauth_email,
-            "oauth_connected": True,
-            "oauth_email": oauth_email,
-            "oauth_configured": bool(cid),
-            "login": dict(_login),
-            "default_model": MODEL,
-            "manage_url": MANAGE_URL,
-        }
-    return {
-        "connected": False,
-        "source": "",
-        "auth_mode": "",
-        "env_var": "",
-        "email": "",
-        "oauth_connected": False,
-        "oauth_email": "",
-        "oauth_configured": bool(cid),
-        "login": dict(_login),
-        "default_model": MODEL,
-        "manage_url": MANAGE_URL,
-    }
+    return provider_auth.describe(
+        state_dir(), _read_oauth(), _env_key()[1], client_id=_oauth_client_config()[0],
+        login=_login, default_model=MODEL, manage_url=MANAGE_URL,
+    )
+
+
+def _connect_account(acc: dict) -> list[dict]:
+    """Validate this exact credential before replacing any working connection."""
+    models = _fetch_models(acc["access_token"])
+    with secret_store.locked(state_dir()):
+        secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
+    provider_auth.select(state_dir(), "oauth")
+    return models
 
 
 def disconnect_oauth() -> None:
@@ -332,9 +272,7 @@ def begin_login() -> dict:
                     "expires_at": time.time() + int(tokens.get("expires_in", 3600)),
                     "email": tokens.get("email", "") or "xAI Account",
                 }
-                with secret_store.locked(state_dir()):
-                    secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
-                models = available_models()
+                models = _connect_account(acc)
                 from . import chatgpt
 
                 chatgpt.auto_select_if_unconfigured("grok", models[0]["id"] if models else MODEL)
@@ -412,7 +350,7 @@ def _fetch_models(key: str) -> list[dict]:
             timeout=20,
         )
         if response.status_code in (401, 403):
-            raise GrokError("xAI rejected that API key. Check your key in the xAI Console.")
+            raise GrokError("xAI rejected this credential. Check API access for the selected account or key.")
         if response.status_code == 429:
             raise GrokError("xAI rate limit or billing quota reached. Check your xAI Console billing.")
         response.raise_for_status()
@@ -420,7 +358,7 @@ def _fetch_models(key: str) -> list[dict]:
     except GrokError:
         raise
     except (httpx.HTTPError, ValueError) as exc:
-        raise GrokError("Could not reach xAI to load Grok models. Check your network and API key.") from exc
+        raise GrokError("Could not reach xAI to load Grok models. Check your network and selected credential.") from exc
 
     items = payload.get("data") or payload.get("models") or []
     models = []
@@ -440,6 +378,8 @@ def available_models() -> list[dict]:
 
 
 def save_key(key: str) -> None:
+    if _env_key()[0]:
+        raise GrokError("Remove the environment key before saving a different key.")
     cleaned = (key or "").strip()
     if not cleaned:
         raise GrokError("Enter an xAI Grok API key.")
@@ -447,6 +387,7 @@ def save_key(key: str) -> None:
     root = state_dir()
     with secret_store.locked(root):
         secret_store.write_json(root, "credentials.bin", {"api_key": cleaned}, protected=True)
+    provider_auth.select(root, "api_key")
     from . import chatgpt
 
     picked = models[0]["id"] if models else MODEL

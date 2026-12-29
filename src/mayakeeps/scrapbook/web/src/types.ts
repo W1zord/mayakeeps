@@ -76,6 +76,7 @@ export interface ProviderAuthInfo {
   auth_mode: string;
   source: string;
   email?: string;
+  login?: {state: string; message: string};
   oauth_configured?: boolean;
   adc_available?: boolean;
 }
