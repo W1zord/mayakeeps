@@ -15,10 +15,13 @@ import type {
   DayDetail,
   DaySummary,
   HealthInfo,
+  ImageModelOption,
   PaperStyle,
+  ProviderVerifyResult,
   ScrapbookItem,
   StickerAsset,
   StickerCountOption,
+  TextModelOption,
   UsageSummary,
 } from "./types";
 import { JournalSpread } from "./components/JournalSpread";
@@ -98,6 +101,9 @@ export default function App() {
     image_model: "gemini-nano-banana-2.1",
   });
   const [toast, setToast] = useState<string | null>(null);
+  const [verifyingProviders, setVerifyingProviders] = useState(false);
+  const [verifyMap, setVerifyMap] = useState<Record<string, ProviderVerifyResult>>({});
+  const [accountMsg, setAccountMsg] = useState<string>("");
   const esRef = useRef<EventSource | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -661,6 +667,105 @@ export default function App() {
     );
   };
 
+  const handleVerifyProviders = useCallback(async () => {
+    if (!health) return;
+    setVerifyingProviders(true);
+    try {
+      const targets: string[] = [];
+      if (health.openai_configured) targets.push("openai");
+      if (health.gemini_configured) targets.push("gemini");
+      if (health.grok_configured) targets.push("grok");
+      if (health.chatgpt_configured) targets.push("chatgpt");
+      if (!targets.length) {
+        showToast("Connect OpenAI, Gemini, Grok, or ChatGPT in MayaKeeps Models first.");
+        return;
+      }
+      const results = await Promise.all(targets.map((p) => api.verifyProvider(p)));
+      const nextMap: Record<string, ProviderVerifyResult> = {};
+      for (const r of results) nextMap[r.provider] = r;
+      setVerifyMap(nextMap);
+
+      setHealth((cur) => {
+        if (!cur?.providers) return cur;
+        const verifiedProvs = new Set(results.filter((r) => r.ok).map((r) => r.provider));
+        const keptText = cur.providers.text_models.filter((m) => !verifiedProvs.has(m.provider));
+        const keptImg = cur.providers.image_models.filter((m) => !verifiedProvs.has(m.provider));
+        const newText: TextModelOption[] = [...keptText];
+        const newImg: ImageModelOption[] = [...keptImg];
+        const seenT = new Set(newText.map((m) => `${m.provider}:${m.id}`));
+        const seenI = new Set(newImg.map((m) => `${m.provider}:${m.id}`));
+        for (const r of results) {
+          if (!r.ok) continue;
+          for (const tm of r.text_models) {
+            const k = `${tm.provider}:${tm.id}`;
+            if (!seenT.has(k)) {
+              seenT.add(k);
+              newText.push(tm);
+            }
+          }
+          for (const im of r.image_models) {
+            const k = `${im.provider}:${im.id}`;
+            if (!seenI.has(k)) {
+              seenI.add(k);
+              newImg.push(im);
+            }
+          }
+        }
+        return { ...cur, providers: { text_models: newText, image_models: newImg } };
+      });
+      const okCount = results.filter((r) => r.ok).length;
+      showToast(`Verified ${okCount}/${results.length} connected provider(s)`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Verification failed");
+    } finally {
+      setVerifyingProviders(false);
+    }
+  }, [health, showToast]);
+
+  const handleAccountLogin = useCallback(
+    async (provider: "gemini" | "grok" | "chatgpt") => {
+      const label = provider === "gemini" ? "Google" : provider === "grok" ? "xAI" : "ChatGPT";
+      setAccountMsg(`Starting ${label} sign-in...`);
+      try {
+        const r = await api.loginProvider(provider);
+        if (r.connected) {
+          const fresh = await api.health();
+          setHealth(fresh);
+          setAccountMsg(`Connected to ${label} (${r.source || "account"}).`);
+          showToast(`Connected to ${label}`);
+          return;
+        }
+        if (r.url) {
+          window.open(r.url, "_blank", "noopener");
+          setAccountMsg(`Complete ${label} sign-in in your browser...`);
+          let tries = 0;
+          const timer = window.setInterval(async () => {
+            tries += 1;
+            if (tries > 90) {
+              window.clearInterval(timer);
+              return;
+            }
+            try {
+              const fresh = await api.health();
+              const info = fresh.provider_auth?.[provider];
+              if (info?.connected) {
+                window.clearInterval(timer);
+                setHealth(fresh);
+                setAccountMsg(`Signed in to ${label}${info.email ? ` (${info.email})` : ""}!`);
+                showToast(`Signed in to ${label}`);
+              }
+            } catch {
+              // keep polling
+            }
+          }, 2000);
+        }
+      } catch (err) {
+        setAccountMsg(err instanceof Error ? err.message : `${label} sign-in failed.`);
+      }
+    },
+    [showToast]
+  );
+
   const handleSaveAISettings = async (next: AISettings) => {
     try {
       const res = await api.updateSettings(next);
@@ -836,47 +941,121 @@ export default function App() {
 
       {modelsOpen && health?.providers && (
         <Modal titleId="models-modal-title" onClose={() => setModelsOpen(false)}>
-            <h2 id="models-modal-title">AI Providers &amp; Models</h2>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <h2 id="models-modal-title" style={{ margin: 0 }}>AI Providers &amp; Models</h2>
+              <button
+                className="btn"
+                disabled={verifyingProviders}
+                onClick={handleVerifyProviders}
+                style={{ fontSize: "0.78rem", padding: "5px 10px" }}
+              >
+                {verifyingProviders ? "Verifying..." : "Verify & Refresh Models"}
+              </button>
+            </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: "0.78rem" }}>
-              <span
-                className="source-pill"
-                style={{
-                  background: health.gemini_configured
-                    ? "rgba(94, 130, 107, 0.16)"
-                    : "rgba(180, 62, 46, 0.12)",
-                  color: health.gemini_configured ? "#3d5f49" : "#9c3232",
-                }}
-              >
-                {health.gemini_configured ? "✓ Gemini API ready" : "✕ GEMINI_API_KEY missing"}
-              </span>
-              <span
-                className="source-pill"
-                style={{
-                  background: health.openai_configured
-                    ? "rgba(94, 130, 107, 0.16)"
-                    : "rgba(180, 62, 46, 0.12)",
-                  color: health.openai_configured ? "#3d5f49" : "#9c3232",
-                }}
-              >
-                {health.openai_configured ? "✓ OpenAI API ready" : "✕ OPENAI_API_KEY missing"}
-              </span>
-              <span
-                className="source-pill"
-                style={{
-                  background: health.chatgpt_configured
-                    ? "rgba(94, 130, 107, 0.16)"
-                    : "rgba(180, 62, 46, 0.12)",
-                  color: health.chatgpt_configured ? "#3d5f49" : "#9c3232",
-                }}
-              >
-                {health.chatgpt_configured
-                  ? "✓ ChatGPT Plan connected (Maya)"
-                  : "✕ ChatGPT Plan not signed in"}
-              </span>
+              {[
+                { key: "openai", label: "OpenAI API", ok: Boolean(health.openai_configured) },
+                { key: "gemini", label: "Gemini (API / Google)", ok: Boolean(health.gemini_configured) },
+                { key: "grok", label: "Grok (API / xAI)", ok: Boolean(health.grok_configured) },
+                { key: "chatgpt", label: "ChatGPT Plan", ok: Boolean(health.chatgpt_configured) },
+              ].map((p) => {
+                const v = verifyMap[p.key];
+                const auth = health.provider_auth?.[p.key];
+                const modeTag = auth?.connected
+                  ? auth.auth_mode === "oauth"
+                    ? auth.email
+                      ? `Account: ${auth.email}`
+                      : "Account"
+                    : "API"
+                  : "";
+                const isErr = v && !v.ok;
+                const isOk = v ? v.ok : p.ok;
+                return (
+                  <span
+                    key={p.key}
+                    className="source-pill"
+                    title={v?.error || ""}
+                    style={{
+                      background: isErr
+                        ? "rgba(180, 62, 46, 0.14)"
+                        : isOk
+                        ? "rgba(94, 130, 107, 0.16)"
+                        : "rgba(180, 62, 46, 0.10)",
+                      color: isErr ? "#9c3232" : isOk ? "#3d5f49" : "#9c3232",
+                    }}
+                  >
+                    {v
+                      ? v.ok
+                        ? `✓ ${p.label} (${v.latency_ms ?? 0}ms)`
+                        : `✕ ${p.label}: failed`
+                      : p.ok
+                      ? `✓ ${p.label}${modeTag ? ` · ${modeTag}` : ""}`
+                      : `✕ ${p.label} not set`}
+                  </span>
+                );
+              })}
             </div>
 
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                className="btn"
+                style={{ fontSize: "0.75rem", padding: "4px 9px" }}
+                onClick={() => handleAccountLogin("gemini")}
+              >
+                {health.provider_auth?.gemini?.auth_mode === "oauth"
+                  ? "Reconnect Google"
+                  : health.provider_auth?.gemini?.adc_available &&
+                    !health.provider_auth?.gemini?.oauth_configured
+                  ? "Connect Google (ADC)"
+                  : "Sign in with Google"}
+              </button>
+              <button
+                className="btn"
+                style={{ fontSize: "0.75rem", padding: "4px 9px" }}
+                onClick={() => handleAccountLogin("grok")}
+              >
+                {health.provider_auth?.grok?.auth_mode === "oauth"
+                  ? "Reconnect xAI"
+                  : "Sign in with xAI"}
+              </button>
+              <button
+                className="btn"
+                style={{ fontSize: "0.75rem", padding: "4px 9px" }}
+                onClick={() => handleAccountLogin("chatgpt")}
+              >
+                {health.chatgpt_configured ? "Reconnect ChatGPT" : "Sign in with ChatGPT"}
+              </button>
+            </div>
+            {accountMsg && (
+              <div style={{ fontSize: "0.76rem", color: "var(--ink-soft)" }}>{accountMsg}</div>
+            )}
+
+            {usage && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  flexWrap: "wrap",
+                  padding: "8px 10px",
+                  borderRadius: 10,
+                  background: "rgba(120, 100, 80, 0.08)",
+                  fontSize: "0.78rem",
+                }}
+              >
+                <span>
+                  <strong>Today est. spend:</strong> $
+                  {(usage.today?.estimated_cost_usd ?? 0).toFixed(4)} ({usage.today?.images_generated ?? 0} stickers)
+                </span>
+                <span>
+                  <strong>All-time:</strong> $
+                  {(usage.total?.estimated_cost_usd ?? 0).toFixed(4)} ({usage.total?.images_generated ?? 0} stickers)
+                </span>
+              </div>
+            )}
+
             <label className="field-label">
-              Journal Reader &amp; Mood Analysis Model
+              Journal Reader &amp; Mood Analysis Model (text models only)
               <select
                 className="field-input"
                 value={draftAiSettings.text_model}
@@ -895,11 +1074,12 @@ export default function App() {
               >
                 {health.providers.text_models.map((m) => (
                   <option
-                    key={m.id}
+                    key={`${m.provider}:${m.id}`}
                     value={m.id}
                     disabled={
                       (m.provider === "gemini" && !health.gemini_configured) ||
                       (m.provider === "openai" && !health.openai_configured) ||
+                      (m.provider === "grok" && !health.grok_configured) ||
                       (m.provider === "chatgpt" && !health.chatgpt_configured)
                     }
                   >
@@ -914,7 +1094,7 @@ export default function App() {
             </label>
 
             <label className="field-label">
-              Sticker Illustrator Model
+              Sticker Illustrator Model (image generation models only)
               <select
                 className="field-input"
                 value={draftAiSettings.image_model}
@@ -933,11 +1113,12 @@ export default function App() {
               >
                 {health.providers.image_models.map((m) => (
                   <option
-                    key={m.id}
+                    key={`${m.provider}:${m.id}`}
                     value={m.id}
                     disabled={
                       (m.provider === "gemini" && !health.gemini_configured) ||
                       (m.provider === "openai" && !health.openai_configured) ||
+                      (m.provider === "grok" && !health.grok_configured) ||
                       (m.provider === "chatgpt" && !health.chatgpt_configured)
                     }
                   >
@@ -952,8 +1133,16 @@ export default function App() {
             </label>
 
             <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--ink-soft)" }}>
-              You can mix &amp; match freely. Image rates reflect published image-output pricing;
-              prompt input tokens may add slightly.
+              Mix &amp; match freely across OpenAI, Gemini, Grok, and ChatGPT Plan. Manage API keys
+              and Google / xAI / ChatGPT account sign-ins in MayaKeeps{" "}
+              {IS_EMBEDDED_IN_MAYA ? (
+                <a href="/" style={{ color: "inherit", fontWeight: 600 }}>
+                  Models
+                </a>
+              ) : (
+                <strong>Models</strong>
+              )}
+              .
             </p>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

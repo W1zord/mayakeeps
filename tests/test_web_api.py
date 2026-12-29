@@ -25,6 +25,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    monkeypatch.delenv("GROK_API_KEY", raising=False)
     monkeypatch.setattr(web, "_active_session_id", None)
     monkeypatch.setattr(web.background_worker.citemem_store, "process_pending_once", lambda: {
         "processed_sources": 0, "profiles_refreshed": 0, "embeddings_indexed": 0,
@@ -41,6 +43,11 @@ def test_health_index_and_onboarding_status(client):
     assert r.status_code == 200
     assert "MayaKeeps" in r.text
     assert "CiteMem" in r.text
+
+    w = client.get("/widget")
+    assert w.status_code == 200
+    assert "MayaKeeps Desktop Widget" in w.text
+    assert "orb-wrap" in w.text
 
     h = client.get("/health").json()
     assert h["status"] == "ok"
@@ -278,3 +285,252 @@ def test_page_save_rolls_back_on_write_failure(client, monkeypatch):
     with pytest.raises(OSError):
         pages.save_illustration(day, [{"label": "New"}], {}, replace_existing=True)
     assert pages.list_items_for_day(day) == [original]
+
+
+def test_grok_key_catalog_and_verify_endpoints(client, monkeypatch):
+    fake_grok_models = [
+        {"id": "grok-4", "name": "grok-4"},
+        {"id": "grok-3-mini", "name": "grok-3-mini"},
+    ]
+    monkeypatch.setattr(web.grok, "_fetch_models", lambda key: fake_grok_models)
+
+    # Save Grok key auto-configures when unconfigured
+    r = client.post("/models/grok/key", json={"api_key": "xai-test-key"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["grok"]["connected"] is True
+    assert body["settings"]["chat_provider"] == "grok"
+    assert body["settings"]["chat_model"] == "grok-4"
+
+    # Catalog & live verify return available models
+    cat = client.get("/models/grok/catalog").json()
+    assert [m["id"] for m in cat["models"]] == ["grok-4", "grok-3-mini"]
+
+    ver = client.post("/models/verify", json={"provider": "grok"}).json()
+    assert ver["ok"] is True
+    assert ver["provider"] == "grok"
+    assert ver["model_count"] == 2
+    assert ver["models"][0]["id"] == "grok-4"
+    assert isinstance(ver["latency_ms"], int)
+
+    # Unconfigured provider returns structured ok=False error
+    ver_fail = client.post("/models/verify", json={"provider": "openai"}).json()
+    assert ver_fail["ok"] is False
+    assert ver_fail["model_count"] == 0
+    assert ver_fail["error"]
+
+    # Local catalog & verify work cleanly
+    monkeypatch.setattr(
+        web.providers,
+        "local_available_models",
+        lambda: [{"id": "qwen3:32b", "name": "qwen3:32b"}],
+    )
+    local_cat = client.get("/models/local/catalog").json()
+    assert local_cat["models"] == [{"id": "qwen3:32b", "name": "qwen3:32b"}]
+    local_ver = client.post("/models/verify", json={"provider": "local"}).json()
+    assert local_ver["ok"] is True
+    assert local_ver["models"][0]["id"] == "qwen3:32b"
+
+
+def test_usage_estimated_costs_and_oauth_login_endpoints(client, monkeypatch):
+    # Verify estimated cost math across API, subscription, and local models
+    from mayakeeps import usage as usage_mod
+
+    api_rows = [
+        {
+            "provider": "openai",
+            "model": "gpt-4.1-mini",
+            "status": "success",
+            "input_tokens": 1_000_000,
+            "output_tokens": 500_000,
+            "total_tokens": 1_500_000,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 0,
+        }
+    ]
+    t = usage_mod.totals(api_rows)
+    # gpt-4.1-mini: $0.40/1M in + $1.60/1M out => $0.40 + $0.80 = $1.20
+    assert t["estimated_cost_usd"] == pytest.approx(1.2, rel=1e-5)
+    assert t["billing_mode"] == "api"
+
+    sub_rows = [
+        {
+            "provider": "chatgpt",
+            "model": "gpt-5.6-sol",
+            "status": "success",
+            "input_tokens": 500_000,
+            "output_tokens": 100_000,
+            "total_tokens": 600_000,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 0,
+        }
+    ]
+    sub_t = usage_mod.totals(sub_rows)
+    assert sub_t["estimated_cost_usd"] == 0.0
+    assert sub_t["billing_mode"] == "subscription"
+
+    # /usage endpoint includes estimated_cost_usd fields
+    u = client.get("/usage").json()
+    assert "estimated_cost_usd" in u["session"]["totals"]
+    assert "estimated_cost_usd" in u["week"]["totals"]
+
+    # OAuth endpoints return helpful error when client ID is not configured
+    monkeypatch.delenv("MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID", raising=False)
+    monkeypatch.delenv("MAYAKEEPS_XAI_OAUTH_CLIENT_ID", raising=False)
+    monkeypatch.setattr(web.gemini, "_adc_path", lambda: None)
+
+    g_err = client.post("/models/gemini/login")
+    assert g_err.status_code == 400
+    assert "MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID" in g_err.json()["error"]
+
+    x_err = client.post("/models/grok/login")
+    assert x_err.status_code == 400
+    assert "MAYAKEEPS_XAI_OAUTH_CLIENT_ID" in x_err.json()["error"]
+
+
+def test_scrapbook_providers_verify_and_context_filtered_models(client, monkeypatch):
+    # Keepsake health exposes grok_configured and context-separated text/image catalogs
+    h = client.get("/scrapbook/api/health").json()
+    assert h["ok"] is True
+    assert "grok_configured" in h
+    text_ids = {m["id"] for m in h["providers"]["text_models"]}
+    image_ids = {m["id"] for m in h["providers"]["image_models"]}
+    assert "grok-4" in text_ids
+    assert "grok-2-image" in image_ids
+    # Text-only models never leak into sticker image models, and vice versa
+    assert "grok-4" not in image_ids
+    assert "grok-2-image" not in text_ids
+
+    # Live verify on Keepsake returns context-appropriate text & image models with estimated costs
+    monkeypatch.setattr(
+        web.providers,
+        "verify_provider",
+        lambda prov: {
+            "ok": True,
+            "provider": prov,
+            "latency_ms": 42,
+            "model_count": 2,
+            "models": [
+                {"id": "grok-4", "name": "grok-4"},
+                {"id": "grok-3-mini", "name": "grok-3-mini"},
+            ],
+        },
+    )
+    ver = client.post("/scrapbook/api/providers/verify", json={"provider": "grok"}).json()
+    assert ver["ok"] is True
+    assert ver["latency_ms"] == 42
+    assert {m["id"] for m in ver["text_models"]} == {"grok-4", "grok-3-mini"}
+    assert all("est_per_day_usd" in m for m in ver["text_models"])
+    assert [m["id"] for m in ver["image_models"]] == ["grok-2-image"]
+    assert ver["image_models"][0]["per_image_usd"] > 0
+
+    # Keepsake health exposes provider_auth details and supports account login routes
+    assert "provider_auth" in h
+    assert set(h["provider_auth"].keys()) >= {"openai", "gemini", "grok", "chatgpt"}
+
+    monkeypatch.delenv("MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID", raising=False)
+    monkeypatch.delenv("MAYAKEEPS_XAI_OAUTH_CLIENT_ID", raising=False)
+    monkeypatch.setattr(web.gemini, "_adc_path", lambda: None)
+    assert client.post("/scrapbook/api/providers/gemini/login").status_code == 400
+    assert client.post("/scrapbook/api/providers/grok/login").status_code == 400
+
+
+def test_preferences_presets_search_backup_and_ambient(client, monkeypatch):
+    import io
+    import zipfile
+
+    # 1. Preferences (weekly budget + check-ins)
+    p = client.patch("/preferences", json={"weekly_budget_usd": 5.0, "checkin_enabled": True}).json()
+    assert p["weekly_budget_usd"] == 5.0
+    assert p["checkin_enabled"] is True
+
+    # 2. Best Value preset
+    monkeypatch.setattr(
+        web.grok,
+        "available_models",
+        lambda: [
+            {"id": "grok-4", "name": "grok-4"},
+            {"id": "grok-4-fast-non-reasoning", "name": "grok-4-fast-non-reasoning"},
+        ],
+    )
+    pr = client.post("/models/preset", json={"provider": "grok"}).json()
+    assert pr["chat_model"] == "grok-4"
+    assert pr["extraction_model"] == "grok-4-fast-non-reasoning"
+
+    # 3. Unified search across journal & scrapbook
+    pages.upsert_day_record("2026-12-29", title="Portland Coffee Walk", mood="Cozy")
+    s = client.get("/search?q=Portland").json()
+    assert len(s["scrapbook"]) == 1
+    assert s["scrapbook"][0]["title"] == "Portland Coffee Walk"
+
+    # 4. Portable ZIP backup export
+    b = client.get("/export/backup")
+    assert b.status_code == 200
+    assert b.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(b.content)) as zf:
+        names = set(zf.namelist())
+        assert "README.txt" in names
+        assert "memory/citemem_memories.json" in names
+        assert "tasks/todos_habits_reminders.json" in names
+        assert "scrapbook/days_and_stickers.json" in names
+
+    # 5. Widget ambient state (budget, task counts, preferences)
+    amb = client.get("/widget/ambient").json()
+    assert amb["budget"]["weekly_budget_usd"] == 5.0
+    assert amb["preferences"]["checkin_enabled"] is True
+
+
+def test_personas_habit_streaks_and_weekly_digest(client):
+    # 1. Live persona switcher updates memory.load_persona() immediately
+    p_list = client.get("/personas").json()
+    ids = {p["id"] for p in p_list["personas"]}
+    assert "maya" in ids
+    assert "coach" in ids
+    switched = client.post("/personas/select", json={"id": "coach"}).json()
+    assert switched["active"] == "coach"
+    assert "coach" in web.memory.load_persona().lower()
+
+    # 2. Habit streaks are computed on check-in
+    h = client.post("/habits", json={"name": "Read 20 pages"}).json()
+    client.post(f"/habits/{h['id']}/checkin", json={})
+    habits = client.get("/habits").json()["habits"]
+    assert habits[0]["streak"] >= 1
+
+    # 3. Weekly reflection digest returns structured stats + Markdown summary
+    d = client.get("/digest/weekly").json()
+    assert "period" in d
+    assert d["tasks"]["habits"][0]["streak"] >= 1
+    assert "Weekly Digest" in d["summary_markdown"]
+
+
+def test_memory_file_upload_and_rate_limit_fallback(client, monkeypatch):
+    # 1. Direct file upload to Memory ingests chunks into CiteMem
+    content = b"I moved to Seattle in 2025.\n\nMy dog's name is Biscuit and we hike every Saturday."
+    r = client.post("/memory/upload?name=notes.md&subject=friend&sync=false", content=content)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["upload"]["filename"] == "notes.md"
+    assert body["upload"]["chunks_ingested"] == 1
+    assert body["status"]["pending_sources"] >= 1
+
+    # 2. Rate-limit fallback in providers.chat_once switches to another connected provider
+    monkeypatch.setattr(web.providers.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(
+        web.chatgpt,
+        "settings",
+        lambda: {
+            "chat_provider": "chatgpt",
+            "chat_model": "gpt-5.6-sol",
+            "extraction_provider": "gemini",
+            "extraction_model": "gemini-2.5-flash",
+            "configured": True,
+        },
+    )
+    monkeypatch.setattr(
+        web.gemini,
+        "stream",
+        lambda *a, **kw: (_ for _ in ()).throw(web.gemini.GeminiError("Gemini rate limit or quota reached.")),
+    )
+    monkeypatch.setattr(web.chatgpt, "stream", lambda *a, **kw: iter(['{"complete": true}']))
+    out = web.providers.chat_once([{"role": "user", "content": "extract"}])
+    assert out == '{"complete": true}'

@@ -16,7 +16,9 @@ from typing import Callable, Optional
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import uvicorn
 
@@ -27,9 +29,11 @@ from . import (
     background_worker,
     chatgpt,
     citemem_store,
+    companion,
     config,
     db,
     gemini,
+    grok,
     memory,
     multimodal,
     openai_api,
@@ -43,6 +47,8 @@ from . import (
 )
 
 STATIC_INDEX = Path(__file__).with_name("static") / "index.html"
+STATIC_WIDGET = Path(__file__).with_name("static") / "widget.html"
+STATIC_FONTS = Path(__file__).with_name("static") / "fonts"
 
 _scrapbook_cookie_key = secrets.token_bytes(32)
 _state_lock = threading.Lock()
@@ -138,9 +144,21 @@ async def lifespan(_app: FastAPI):
     background_worker.start()
     yield
     background_worker.stop()
+    try:
+        c = db.get_conn()
+        try:
+            c.execute("PRAGMA optimize")
+            c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            c.close()
+    except Exception:
+        pass
 
 
 app = FastAPI(title="MayaKeeps", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+if STATIC_FONTS.is_dir():
+    app.mount("/static/fonts", StaticFiles(directory=str(STATIC_FONTS)), name="fonts")
 
 # Mount Keepsake Scrapbook at /scrapbook when present
 try:
@@ -157,8 +175,8 @@ except Exception as _sb_exc:
 async def _auth_middleware(request: Request, call_next):
     token = config.WEB_AUTH_TOKEN
     path = request.url.path
-    is_scrapbook_shell = path in ("/scrapbook", "/scrapbook/") or path.startswith("/scrapbook/assets/")
-    if token and path not in ("/", "/health") and not is_scrapbook_shell:
+    is_scrapbook_shell = path in ("/scrapbook", "/scrapbook/") or path.startswith("/scrapbook/assets/") or path.startswith("/static/fonts/")
+    if token and path not in ("/", "/widget", "/health") and not is_scrapbook_shell:
         auth = request.headers.get("authorization", "")
         cookie_tok = request.cookies.get("mayakeeps_token", "")
         bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
@@ -187,7 +205,13 @@ async def _auth_middleware(request: Request, call_next):
             and secrets.compare_digest(request.cookies.get("mayakeeps_media", "").encode(), media_cookie.encode())
         ):
             return JSONResponse({"error": "Authentication required."}, status_code=401)
-    return await call_next(request)
+    response = await call_next(request)
+    if path.startswith("/static/fonts/"):
+        response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
 
 
 # --- Request models ----------------------------------------------------------
@@ -212,6 +236,26 @@ class ModelSelectionPayload(BaseModel):
 
 class KeyPayload(BaseModel):
     api_key: str
+
+
+class VerifyProviderPayload(BaseModel):
+    provider: str
+
+
+class PresetPayload(BaseModel):
+    provider: str
+
+
+class PreferencesPayload(BaseModel):
+    weekly_budget_usd: Optional[float] = None
+    checkin_enabled: Optional[bool] = None
+    morning_checkin_hour: Optional[int] = None
+    evening_checkin_hour: Optional[int] = None
+    active_persona: Optional[str] = None
+
+
+class PersonaSelectPayload(BaseModel):
+    id: str
 
 
 class RealtimeSettingsPayload(BaseModel):
@@ -277,6 +321,13 @@ def index():
     if STATIC_INDEX.exists():
         return HTMLResponse(STATIC_INDEX.read_text(encoding="utf-8"))
     return HTMLResponse("<h1>MayaKeeps</h1><p>UI bundle missing.</p>")
+
+
+@app.get("/widget", response_class=HTMLResponse)
+def widget_index():
+    if STATIC_WIDGET.exists():
+        return HTMLResponse(STATIC_WIDGET.read_text(encoding="utf-8"))
+    return HTMLResponse("<h1>MayaKeeps Widget</h1><p>Widget UI bundle missing.</p>")
 
 
 @app.get("/health")
@@ -345,7 +396,7 @@ def chat_endpoint(payload: ChatPayload):
             attachments.bind(conn, att_rows, user_msg_id)
         notices: list[str] = []
         chat_messages = attachments.augment(conn, chat_messages, sid, payload.client, notices=notices)
-        if config.TOOLS_ENABLED and selected["chat_provider"] in ("chatgpt", "openai", "gemini"):
+        if config.TOOLS_ENABLED and selected["chat_provider"] in ("chatgpt", "openai", "gemini", "grok"):
             source = agent.run(
                 chat_messages, selected["chat_model"], owner=json.dumps([sid, payload.client]),
                 provider=selected["chat_provider"], user_message_id=user_msg_id,
@@ -498,12 +549,50 @@ def api_memory_sync():
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
+@app.post("/memory/upload")
+async def api_memory_upload(
+    request: Request,
+    name: str = "document.txt",
+    subject: str = "friend",
+    sync: bool = True,
+):
+    data = await request.body()
+    try:
+        clean_name, media_type, text, _ = attachments.parse(name, data)
+        if media_type.startswith("image/") or not text.strip():
+            return JSONResponse(
+                {"error": "Memory file upload requires a text-extractable document (PDF, DOCX, TXT, MD, CSV, or JSON)."},
+                status_code=400,
+            )
+        ingested = citemem_store.ingest_document(clean_name, text, subject=subject)
+        sync_res = None
+        sync_error = None
+        if sync:
+            try:
+                sync_res = citemem_store.process_pending_once()
+            except Exception as exc:
+                sync_error = str(exc)
+                background_worker.nudge()
+        else:
+            background_worker.nudge()
+        return {
+            "upload": ingested,
+            "sync": sync_res,
+            "sync_error": sync_error,
+            "status": citemem_store.memory_status(),
+        }
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
 # --- Models & Onboarding routes ----------------------------------------------
 
 def _model_result(fn):
     try:
         return fn()
-    except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, providers.LocalProviderUnavailable) as exc:
+    except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, grok.GrokError, providers.LocalProviderUnavailable) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
@@ -600,11 +689,79 @@ def model_gemini_catalog():
 def model_gemini_disconnect():
     def _do():
         gemini.clear_key()
+        gemini.disconnect_oauth()
         if not gemini.status()["connected"]:
             chatgpt.reset_provider("gemini")
         return chatgpt.status()
 
     return _model_result(_do)
+
+
+@app.post("/models/gemini/login")
+def model_gemini_login(request: Request):
+    if not _is_loopback(request):
+        return JSONResponse(
+            {"error": "Open MayaKeeps on http://127.0.0.1:8765 on your computer to sign in with Google."},
+            status_code=403,
+        )
+    return _model_result(gemini.begin_login)
+
+
+@app.post("/models/grok/key")
+def model_grok_key(payload: KeyPayload, request: Request):
+    if not _is_loopback(request):
+        return JSONResponse(
+            {"error": "Open MayaKeeps on http://127.0.0.1:8765 on your computer to save an API key."},
+            status_code=403,
+        )
+
+    def _do():
+        grok.save_key(payload.api_key)
+        return chatgpt.status()
+
+    return _model_result(_do)
+
+
+@app.get("/models/grok/catalog")
+def model_grok_catalog():
+    return _model_result(lambda: {"models": grok.available_models()})
+
+
+@app.post("/models/grok/disconnect")
+def model_grok_disconnect():
+    def _do():
+        grok.clear_key()
+        grok.disconnect_oauth()
+        if not grok.status()["connected"]:
+            chatgpt.reset_provider("grok")
+        return chatgpt.status()
+
+    return _model_result(_do)
+
+
+@app.post("/models/grok/login")
+def model_grok_login(request: Request):
+    if not _is_loopback(request):
+        return JSONResponse(
+            {"error": "Open MayaKeeps on http://127.0.0.1:8765 on your computer to sign in with xAI."},
+            status_code=403,
+        )
+    return _model_result(grok.begin_login)
+
+
+@app.get("/models/local/catalog")
+def model_local_catalog():
+    return _model_result(lambda: {"models": providers.local_available_models()})
+
+
+@app.post("/models/verify")
+def model_verify(payload: VerifyProviderPayload):
+    return providers.verify_provider(payload.provider)
+
+
+@app.post("/models/preset")
+def model_preset(payload: PresetPayload):
+    return _model_result(lambda: companion.apply_best_value_preset(payload.provider))
 
 
 @app.post("/models/select")
@@ -728,7 +885,7 @@ def api_habits():
         out = []
         for h in rows:
             checkins = [dict(c) for c in db.get_recent_checkins(conn, h["id"], limit=7)]
-            out.append({**dict(h), "recent_checkins": checkins})
+            out.append({**dict(h), "recent_checkins": checkins, "streak": companion.habit_streak(conn, int(h["id"]))})
         return {"habits": out}
     finally:
         conn.close()
@@ -817,9 +974,94 @@ def api_usage():
     conn = db.get_conn()
     try:
         sid = _ensure_session(conn)
-        return usage.report(conn, sid)
+        rep = usage.report(conn, sid)
+        prefs = companion.get_preferences()
+        week_cost = rep["week"]["totals"].get("estimated_cost_usd") or 0.0
+        budget = prefs.get("weekly_budget_usd")
+        rep["budget"] = {
+            "weekly_budget_usd": budget,
+            "week_cost_usd": week_cost,
+            "ratio": round(week_cost / budget, 3) if (budget and budget > 0) else 0.0,
+            "near_budget": bool(budget and budget > 0 and week_cost >= 0.8 * budget),
+            "over_budget": bool(budget and budget > 0 and week_cost >= budget),
+        }
+        rep["preferences"] = prefs
+        return rep
     finally:
         conn.close()
+
+
+@app.get("/preferences")
+def api_get_preferences():
+    return companion.get_preferences()
+
+
+@app.patch("/preferences")
+def api_patch_preferences(payload: PreferencesPayload):
+    try:
+        return companion.save_preferences(payload.model_dump(exclude_unset=True))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@app.get("/search")
+def api_search(q: str = "", limit: int = 20):
+    conn = db.get_conn()
+    try:
+        return companion.search_all(conn, q, limit=min(max(limit, 1), 50))
+    finally:
+        conn.close()
+
+
+@app.get("/export/backup")
+def api_export_backup():
+    conn = db.get_conn()
+    try:
+        data, filename = companion.build_backup_zip(conn)
+        return Response(
+            content=data,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    finally:
+        conn.close()
+
+
+@app.get("/widget/ambient")
+def api_widget_ambient():
+    conn = db.get_conn()
+    try:
+        sid = _ensure_session(conn)
+        return companion.widget_ambient_state(conn, sid)
+    finally:
+        conn.close()
+
+
+@app.get("/personas")
+def api_list_personas():
+    return companion.list_personas()
+
+
+@app.post("/personas/select")
+def api_select_persona(payload: PersonaSelectPayload):
+    try:
+        return companion.select_persona(payload.id)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@app.get("/digest/weekly")
+def api_weekly_digest():
+    conn = db.get_conn()
+    try:
+        return companion.weekly_digest(conn)
+    finally:
+        conn.close()
+
+
+@app.get("/system/commands")
+def api_system_commands(os_name: Optional[str] = None):
+    return companion.os_command_suggestions(os_name)
 
 
 def serve() -> None:

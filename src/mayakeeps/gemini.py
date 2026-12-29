@@ -1,10 +1,18 @@
 """Google Gemini Developer API provider (optional alongside OpenAI default)."""
 from __future__ import annotations
 
+import base64
+import hashlib
+import html
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
 import re
+import secrets
+import threading
+import time
+from urllib.parse import parse_qs, urlencode, urlsplit
 import uuid
 
 import httpx
@@ -14,6 +22,17 @@ from . import config, secret_store, usage
 MODEL = "gemini-2.5-flash"
 API = "https://generativelanguage.googleapis.com/v1beta"
 MANAGE_URL = "https://aistudio.google.com/apikey"
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
+GOOGLE_SCOPES = (
+    "openid email "
+    "https://www.googleapis.com/auth/generative-language.retriever "
+    "https://www.googleapis.com/auth/cloud-platform"
+)
+_login = {"state": "idle", "message": ""}
+_oauth_cancel_lock = threading.Lock()
+_oauth_cancel_event: threading.Event | None = None
 
 _NON_CHAT_TOKENS = (
     "tts", "image", "nano-banana", "lyria", "transcribe", "robotics",
@@ -63,13 +82,120 @@ def api_key() -> str:
     return key
 
 
+def _oauth_client_config() -> tuple[str, str]:
+    cid = (os.environ.get("MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID") or "").strip()
+    csec = (os.environ.get("MAYAKEEPS_GOOGLE_OAUTH_CLIENT_SECRET") or "").strip()
+    return cid, csec
+
+
+def _adc_path() -> Path | None:
+    env_p = (os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or "").strip()
+    candidates = [Path(env_p)] if env_p else []
+    candidates.append(Path.home() / ".config" / "gcloud" / "application_default_credentials.json")
+    if os.environ.get("APPDATA"):
+        candidates.append(Path(os.environ["APPDATA"]) / "gcloud" / "application_default_credentials.json")
+    for p in candidates:
+        try:
+            if p.is_file():
+                data = json.loads(p.read_text(encoding="utf-8"))
+                if data.get("type") == "authorized_user" and data.get("refresh_token") and data.get("client_id"):
+                    return p
+        except Exception:
+            continue
+    return None
+
+
+def _read_oauth() -> dict:
+    root = state_dir()
+    try:
+        if (root / "oauth.bin").exists():
+            with secret_store.locked(root):
+                return secret_store.read_json(root, "oauth.bin", protected=True)
+    except (secret_store.SecretStoreError, OSError):
+        pass
+    return {}
+
+
+def _refresh_google_token(client_id: str, client_secret: str, refresh_token: str) -> dict:
+    body = {
+        "grant_type": "refresh_token",
+        "client_id": client_id,
+        "refresh_token": refresh_token,
+    }
+    if client_secret:
+        body["client_secret"] = client_secret
+    try:
+        resp = httpx.post(GOOGLE_TOKEN_URL, data=body, timeout=20)
+        if resp.status_code in (400, 401, 403):
+            raise GeminiError("Google sign-in expired or was revoked. Sign in with Google again.")
+        resp.raise_for_status()
+        data = resp.json()
+        if not data.get("access_token"):
+            raise GeminiError("Google did not return a usable access token.")
+        return data
+    except GeminiError:
+        raise
+    except (httpx.HTTPError, ValueError) as exc:
+        raise GeminiError("Could not refresh Google access token. Please try again.") from exc
+
+
+def _oauth_headers() -> dict | None:
+    acc = _read_oauth()
+    if not acc:
+        return None
+    if acc.get("source") == "gcloud_adc":
+        adc_p = _adc_path()
+        if not adc_p:
+            raise GeminiError("Google Cloud ADC file not found. Run `gcloud auth application-default login`.")
+        adc = json.loads(adc_p.read_text(encoding="utf-8"))
+        if time.time() >= acc.get("expires_at", 0) - 60 or not acc.get("access_token"):
+            tokens = _refresh_google_token(adc["client_id"], adc.get("client_secret", ""), adc["refresh_token"])
+            acc["access_token"] = tokens["access_token"]
+            acc["expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
+            with secret_store.locked(state_dir()):
+                secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
+        headers = {"Authorization": "Bearer " + acc["access_token"]}
+        if adc.get("quota_project_id"):
+            headers["x-goog-user-project"] = adc["quota_project_id"]
+        return headers
+
+    if time.time() >= acc.get("expires_at", 0) - 60 or not acc.get("access_token"):
+        if not acc.get("refresh_token") or not acc.get("client_id"):
+            raise GeminiError("Google sign-in expired. Sign in with Google again.")
+        tokens = _refresh_google_token(acc["client_id"], acc.get("client_secret", ""), acc["refresh_token"])
+        acc["access_token"] = tokens["access_token"]
+        acc["expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
+        if tokens.get("refresh_token"):
+            acc["refresh_token"] = tokens["refresh_token"]
+        with secret_store.locked(state_dir()):
+            secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
+    return {"Authorization": "Bearer " + acc["access_token"]}
+
+
+def _auth_headers() -> dict:
+    try:
+        return {"x-goog-api-key": api_key()}
+    except GeminiError:
+        oauth_h = _oauth_headers()
+        if oauth_h:
+            return oauth_h
+        raise
+
+
 def status() -> dict:
+    cid, _ = _oauth_client_config()
+    adc_avail = _adc_path() is not None
     env_val, env_name = _env_key()
     if env_val:
         return {
             "connected": True,
             "source": "env",
+            "auth_mode": "api_key",
             "env_var": env_name,
+            "email": "",
+            "oauth_configured": bool(cid),
+            "adc_available": adc_avail,
+            "login": dict(_login),
             "default_model": MODEL,
             "manage_url": MANAGE_URL,
         }
@@ -83,26 +209,196 @@ def status() -> dict:
                 )
     except (secret_store.SecretStoreError, OSError):
         has_saved = False
+    if has_saved:
+        return {
+            "connected": True,
+            "source": "saved",
+            "auth_mode": "api_key",
+            "env_var": "",
+            "email": "",
+            "oauth_configured": bool(cid),
+            "adc_available": adc_avail,
+            "login": dict(_login),
+            "default_model": MODEL,
+            "manage_url": MANAGE_URL,
+        }
+    oauth = _read_oauth()
+    if oauth:
+        return {
+            "connected": True,
+            "source": oauth.get("source", "oauth"),
+            "auth_mode": "oauth",
+            "env_var": "",
+            "email": oauth.get("email", ""),
+            "oauth_configured": bool(cid),
+            "adc_available": adc_avail,
+            "login": dict(_login),
+            "default_model": MODEL,
+            "manage_url": MANAGE_URL,
+        }
     return {
-        "connected": has_saved,
-        "source": "saved" if has_saved else "",
+        "connected": False,
+        "source": "",
+        "auth_mode": "",
         "env_var": "",
+        "email": "",
+        "oauth_configured": bool(cid),
+        "adc_available": adc_avail,
+        "login": dict(_login),
         "default_model": MODEL,
         "manage_url": MANAGE_URL,
     }
 
 
-def save_key(key: str) -> None:
-    cleaned = (key or "").strip()
-    if not cleaned:
-        raise GeminiError("Enter a Gemini API key.")
-    models = _fetch_models(cleaned)
+def disconnect_oauth() -> None:
     root = state_dir()
     with secret_store.locked(root):
-        secret_store.write_json(root, "credentials.bin", {"api_key": cleaned}, protected=True)
-    from . import chatgpt
-    picked = models[0]["id"] if models else MODEL
-    chatgpt.auto_select_if_unconfigured("gemini", picked)
+        (root / "oauth.bin").unlink(missing_ok=True)
+    _login.update(state="idle", message="")
+
+
+def begin_login() -> dict:
+    """Start Google OAuth 2.0 PKCE browser sign-in or link local gcloud ADC credentials."""
+    cid, csec = _oauth_client_config()
+    if not cid:
+        adc_p = _adc_path()
+        if adc_p:
+            adc = json.loads(adc_p.read_text(encoding="utf-8"))
+            tokens = _refresh_google_token(adc["client_id"], adc.get("client_secret", ""), adc["refresh_token"])
+            acc = {
+                "source": "gcloud_adc",
+                "access_token": tokens["access_token"],
+                "expires_at": time.time() + int(tokens.get("expires_in", 3600)),
+                "email": adc.get("quota_project_id") or "Google Cloud ADC",
+            }
+            with secret_store.locked(state_dir()):
+                secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
+            models = available_models()
+            from . import chatgpt
+
+            chatgpt.auto_select_if_unconfigured("gemini", models[0]["id"] if models else MODEL)
+            _login.update(state="connected", message="Connected via Google Cloud ADC.")
+            return {"connected": True, "source": "gcloud_adc"}
+        raise GeminiError(
+            "To sign in with a Google Account, either run `gcloud auth application-default login` "
+            "or set MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID from Google Cloud Console. "
+            "(Note: consumer Google AI Pro/Ultra web subscriptions are billed separately from Gemini API access.)"
+        )
+
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    state = secrets.token_urlsafe(24)
+
+    result_box = {"done": False}
+
+    class _Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            parsed = urlsplit(self.path)
+            if parsed.path != "/callback":
+                self.send_response(404)
+                self.end_headers()
+                return
+            qs = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+            try:
+                if qs.get("error"):
+                    raise GeminiError(f"Google sign-in cancelled: {qs['error']}")
+                if not secrets.compare_digest(qs.get("state", ""), state):
+                    raise GeminiError("Google sign-in state mismatch.")
+                code = qs.get("code", "")
+                if not code:
+                    raise GeminiError("Google did not return an authorization code.")
+                body = {
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "client_id": cid,
+                    "code_verifier": verifier,
+                    "redirect_uri": redirect_uri,
+                }
+                if csec:
+                    body["client_secret"] = csec
+                resp = httpx.post(GOOGLE_TOKEN_URL, data=body, timeout=20)
+                resp.raise_for_status()
+                tokens = resp.json()
+                email = ""
+                try:
+                    ui = httpx.get(
+                        GOOGLE_USERINFO_URL,
+                        headers={"Authorization": "Bearer " + tokens["access_token"]},
+                        timeout=10,
+                    )
+                    if ui.status_code == 200:
+                        email = ui.json().get("email", "")
+                except Exception:
+                    pass
+                acc = {
+                    "source": "oauth",
+                    "client_id": cid,
+                    "client_secret": csec,
+                    "access_token": tokens["access_token"],
+                    "refresh_token": tokens.get("refresh_token", ""),
+                    "expires_at": time.time() + int(tokens.get("expires_in", 3600)),
+                    "email": email,
+                }
+                with secret_store.locked(state_dir()):
+                    secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
+                models = available_models()
+                from . import chatgpt
+
+                chatgpt.auto_select_if_unconfigured("gemini", models[0]["id"] if models else MODEL)
+                _login.update(state="connected", message=f"Signed in as {email or 'Google user'}.")
+                msg = "<h1>Signed in to Google AI!</h1><p>You can close this tab and return to MayaKeeps.</p>"
+                self.send_response(200)
+            except Exception as exc:
+                _login.update(state="error", message=str(exc))
+                msg = f"<h1>Google Sign-In Failed</h1><p>{html.escape(str(exc))}</p>"
+                self.send_response(400)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", "default-src 'none'")
+            self.end_headers()
+            self.wfile.write(msg.encode("utf-8"))
+            result_box["done"] = True
+
+    global _oauth_cancel_event
+    cancel_ev = threading.Event()
+    with _oauth_cancel_lock:
+        if _oauth_cancel_event is not None:
+            _oauth_cancel_event.set()
+        _oauth_cancel_event = cancel_ev
+
+    server = HTTPServer(("127.0.0.1", 0), _Handler)
+    port = server.server_address[1]
+    redirect_uri = f"http://127.0.0.1:{port}/callback"
+    _login.update(state="pending", message="Waiting for Google sign-in...")
+
+    def _serve():
+        server.timeout = 0.5
+        deadline = time.time() + 300
+        try:
+            while not result_box["done"] and not cancel_ev.is_set() and time.time() < deadline:
+                server.handle_request()
+        finally:
+            server.server_close()
+            if not result_box["done"] and not cancel_ev.is_set():
+                _login.update(state="idle", message="")
+
+    threading.Thread(target=_serve, daemon=True, name="mayakeeps-google-oauth").start()
+    auth_url = GOOGLE_AUTH_URL + "?" + urlencode(
+        {
+            "client_id": cid,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": GOOGLE_SCOPES,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": state,
+            "access_type": "offline",
+            "prompt": "consent",
+        }
+    )
+    return {"url": auth_url}
 
 
 def clear_key() -> None:
@@ -126,22 +422,22 @@ def _sort_key(model: dict) -> tuple[int, str]:
         return (len(_PRIORITY_MODELS), mid)
 
 
-def _fetch_models(key: str) -> list[dict]:
+def _fetch_models(headers: dict) -> list[dict]:
     try:
         response = httpx.get(
             API + "/models",
             params={"pageSize": 100},
-            headers={"x-goog-api-key": key},
+            headers=headers,
             timeout=20,
         )
         if response.status_code in (400, 401, 403):
-            raise GeminiError("Gemini API key was rejected. Check your key in Google AI Studio.")
+            raise GeminiError("Google AI rejected those credentials. Check your API key or Google sign-in.")
         response.raise_for_status()
         payload = response.json()
     except GeminiError:
         raise
     except (httpx.HTTPError, ValueError) as exc:
-        raise GeminiError("Could not load Gemini models. Check your network and API key.") from exc
+        raise GeminiError("Could not load Gemini models. Check your network and credentials.") from exc
 
     models = []
     for item in payload.get("models", []):
@@ -157,8 +453,21 @@ def _fetch_models(key: str) -> list[dict]:
     return models
 
 
+def save_key(key: str) -> None:
+    cleaned = (key or "").strip()
+    if not cleaned:
+        raise GeminiError("Enter a Gemini API key.")
+    models = _fetch_models({"x-goog-api-key": cleaned})
+    root = state_dir()
+    with secret_store.locked(root):
+        secret_store.write_json(root, "credentials.bin", {"api_key": cleaned}, protected=True)
+    from . import chatgpt
+    picked = models[0]["id"] if models else MODEL
+    chatgpt.auto_select_if_unconfigured("gemini", picked)
+
+
 def available_models() -> list[dict]:
-    return _fetch_models(api_key())
+    return _fetch_models(_auth_headers())
 
 
 def _relocate_clock(text: str) -> str:
@@ -301,7 +610,7 @@ def _events(model: str, body: dict):
 
 
 def _provider_events(model: str, body: dict, call):
-    key = api_key()
+    headers = _auth_headers()
     completed = False
     url = f"{API}/models/{model}:streamGenerateContent"
     try:
@@ -309,7 +618,7 @@ def _provider_events(model: str, body: dict, call):
             "POST",
             url,
             params={"alt": "sse"},
-            headers={"x-goog-api-key": key},
+            headers=headers,
             json=body,
             timeout=httpx.Timeout(180, connect=10),
         ) as response:

@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#10141d" />
 <title>MayaKeeps — AI Journal &amp; CiteMem Memory</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,400;0,500;0,600;1,400&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="/static/fonts/fonts.css" rel="stylesheet" />
 <style>
   :root, [data-theme="warm"] {
     color-scheme: dark;
@@ -103,7 +101,7 @@
     --blue: #3b6ea5;
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif, 'Noto Color Emoji'; -webkit-font-smoothing: antialiased; }
   body { display: flex; flex-direction: column; background: radial-gradient(ellipse 90% 45% at 50% -10%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%), var(--app); }
 
   header {
@@ -156,6 +154,150 @@
   .msg a { color: var(--accent); }
   .msg img { max-width: 100%; border-radius: 10px; margin-top: 8px; display: block; }
   .msg code { background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+  .code-block {
+    margin: 8px 0;
+    border-radius: 10px;
+    border: 1px solid var(--rule-2);
+    background: color-mix(in srgb, var(--bg) 82%, var(--panel));
+    overflow: hidden;
+    white-space: normal;
+  }
+  .code-block-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--rule);
+    font-size: 11.5px;
+    color: var(--ink-dim);
+  }
+  .code-block pre {
+    margin: 0;
+    padding: 10px 12px;
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.48;
+    white-space: pre;
+    color: var(--ink);
+  }
+  .code-block pre code { background: transparent; padding: 0; font-size: inherit; }
+
+  .model-cost-pill {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    border: 1px solid var(--rule-2);
+    color: var(--ink-dim);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .model-cost-pill:hover { border-color: var(--accent-2); color: var(--ink); }
+  .kbd-tag {
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--panel);
+    border: 1px solid var(--rule-2);
+    color: var(--ink-dim);
+    font-family: inherit;
+  }
+
+  .tools-menu-wrap { position: relative; }
+  .tools-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+    min-width: 215px;
+    background: var(--panel);
+    border: 1px solid var(--rule-2);
+    border-radius: 13px;
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42);
+    padding: 6px;
+    display: none;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .tools-menu.open { display: flex; }
+  .tools-menu button {
+    width: 100%;
+    justify-content: flex-start;
+    background: transparent;
+    border-color: transparent;
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+  .tools-menu button:hover { background: var(--panel-2); border-color: var(--rule); }
+  .tools-menu .tools-sep { height: 1px; background: var(--rule); margin: 3px 4px; }
+  .tools-menu .tools-theme-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+    color: var(--ink-dim);
+  }
+
+  .palette-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(0, 0, 0, 0.54);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 11vh;
+  }
+  .palette-backdrop.open { display: flex; }
+  .palette-box {
+    width: min(540px, 92vw);
+    background: var(--panel);
+    border: 1px solid var(--rule-2);
+    border-radius: 16px;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .palette-input {
+    width: 100%;
+    padding: 14px 16px;
+    border: none;
+    border-bottom: 1px solid var(--rule);
+    background: transparent;
+    color: var(--ink);
+    font-size: 15px;
+    font-family: inherit;
+    outline: none;
+  }
+  .palette-list {
+    max-height: 340px;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .palette-item {
+    width: 100%;
+    justify-content: space-between;
+    background: transparent;
+    border-color: transparent;
+    padding: 9px 12px;
+    font-size: 13.5px;
+    text-align: left;
+  }
+  .palette-item:hover, .palette-item.selected {
+    background: var(--panel-2);
+    border-color: var(--rule-2);
+  }
 
   .onboarding-card {
     margin: 24px auto; max-width: 560px; width: 100%;
@@ -259,21 +401,37 @@ applyTheme(savedTheme);
     <div class="avatar">M</div>
     <h1>MayaKeeps</h1>
     <span class="pill" id="header-engine">CiteMem</span>
-    <span class="muted" id="header-model"></span>
+    <button class="model-cost-pill" id="header-model" title="Active AI model &amp; session estimated cost — click to open Models"></button>
   </div>
   <nav>
-    <select id="theme-select" aria-label="Color theme" title="Color theme">
-      <option value="antigravity">Antigravity</option>
-      <option value="warm">Warm</option>
-      <option value="midnight">Midnight</option>
-      <option value="paper">Paper</option>
+    <select id="persona-select" aria-label="Persona" title="Switch Maya's persona" style="background:var(--panel-2);color:var(--ink);border:1px solid var(--rule-2);border-radius:10px;padding:6px 10px;font-size:12.5px;font-family:inherit;cursor:pointer">
+      <option value="maya">Maya (Companion)</option>
     </select>
+    <button id="btn-search" title="Command Palette &amp; Search">Search <span class="kbd-tag" id="kbd-palette-hint">⌘K</span></button>
     <button id="btn-memory" title="Inspect quote-backed CiteMem memory">Memory</button>
     <button id="btn-tasks" title="Todos, Habits &amp; Reminders">Tasks</button>
     <a class="nav-link" href="/scrapbook/" title="Open Keepsake Illustrated Scrapbook">Scrapbook</a>
-    <button id="btn-usage">Usage</button>
     <button id="btn-models">Models</button>
-    <button id="btn-end" title="End session, summarize, and drain CiteMem">End Session</button>
+    <div class="tools-menu-wrap">
+      <button id="btn-tools-menu" title="More tools, theme, digest, OS commands &amp; usage">Tools ▾</button>
+      <div class="tools-menu" id="tools-menu" role="menu">
+        <button id="btn-digest" role="menuitem">📊 Weekly Digest</button>
+        <button id="btn-commands" role="menuitem">💻 OS Commands</button>
+        <button id="btn-usage" role="menuitem">💰 Usage, Budget &amp; Backup</button>
+        <div class="tools-sep"></div>
+        <div class="tools-theme-row">
+          <span>Theme</span>
+          <select id="theme-select" aria-label="Color theme" title="Color theme">
+            <option value="antigravity">Antigravity</option>
+            <option value="warm">Warm</option>
+            <option value="midnight">Midnight</option>
+            <option value="paper">Paper</option>
+          </select>
+        </div>
+        <div class="tools-sep"></div>
+        <button id="btn-end" class="danger" role="menuitem" title="End session, summarize, and drain CiteMem">⏹ End Session</button>
+      </div>
+    </div>
   </nav>
 </header>
 
@@ -290,6 +448,7 @@ applyTheme(savedTheme);
     <div class="composer-row">
       <input type="file" id="file-input" style="display:none" multiple />
       <button id="btn-attach" title="Attach image, PDF, DOCX, or text">+</button>
+      <button id="btn-ptt" title="Free Push-to-Talk Voice (uses active chat model)">🗣️</button>
       <button id="btn-voice" title="Start OpenAI Realtime live voice">Voice</button>
       <textarea id="msg-input" rows="1" placeholder="Write what's on your mind..."></textarea>
       <button class="primary" id="btn-send">Send</button>
@@ -333,6 +492,56 @@ applyTheme(savedTheme);
   </div>
 </div>
 
+<!-- Command Palette (Cmd+K / Ctrl+K) -->
+<div class="palette-backdrop" id="palette-backdrop" role="dialog" aria-label="Command palette">
+  <div class="palette-box">
+    <input class="palette-input" id="palette-input" placeholder="Type a command or search journals, memories, scrapbook..." />
+    <div class="palette-list" id="palette-list"></div>
+  </div>
+</div>
+
+<!-- OS Commands Drawer -->
+<div class="drawer-backdrop" id="drawer-commands">
+  <div class="drawer">
+    <div class="drawer-head">
+      <h2>OS Command Suggestions</h2>
+      <button class="small" data-close="drawer-commands">Close</button>
+    </div>
+    <div class="drawer-body" id="commands-body">Loading OS commands...</div>
+  </div>
+</div>
+
+<!-- Weekly Digest Drawer -->
+<div class="drawer-backdrop" id="drawer-digest">
+  <div class="drawer">
+    <div class="drawer-head">
+      <h2>Weekly Reflection Digest</h2>
+      <div class="row">
+        <button class="small" id="btn-copy-digest">Copy Markdown</button>
+        <button class="small" data-close="drawer-digest">Close</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="digest-body">Loading weekly digest...</div>
+  </div>
+</div>
+
+<!-- Search Drawer -->
+<div class="drawer-backdrop" id="drawer-search">
+  <div class="drawer">
+    <div class="drawer-head">
+      <h2>Search Journal, Memories &amp; Scrapbook</h2>
+      <button class="small" data-close="drawer-search">Close</button>
+    </div>
+    <div class="drawer-body" id="search-body">
+      <div class="row">
+        <input id="search-query" placeholder="Search memories, quotes, journal entries, scrapbook..." style="flex:1" />
+        <button class="small primary" id="btn-search-go">Search</button>
+      </div>
+      <div id="search-results" class="muted">Type a keyword to search across MayaKeeps.</div>
+    </div>
+  </div>
+</div>
+
 <!-- Usage Drawer -->
 <div class="drawer-backdrop" id="drawer-usage">
   <div class="drawer">
@@ -365,13 +574,36 @@ function esc(s) {
 }
 
 function renderMarkdown(text) {
-  let html = esc(text);
+  const blocks = [];
+  const raw = String(text ?? '').replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
+    const idx = blocks.length;
+    blocks.push({ lang: (lang || 'code').trim(), code: code.replace(/\n$/, '') });
+    return `@@CODEBLOCK_${idx}@@`;
+  });
+  let html = esc(raw);
   html = html.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, '<img alt="$1" src="$2" loading="lazy" />');
   html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/@@CODEBLOCK_(\d+)@@/g, (_m, idxStr) => {
+    const blk = blocks[Number(idxStr)];
+    if (!blk) return '';
+    return `<div class="code-block"><div class="code-block-head"><span>${esc(blk.lang)}</span><button type="button" class="small code-copy-btn">Copy</button></div><pre><code>${esc(blk.code)}</code></pre></div>`;
+  });
   return html;
 }
+
+document.getElementById('chat-log').addEventListener('click', async e => {
+  const btn = e.target.closest('.code-copy-btn');
+  if (!btn) return;
+  const codeEl = btn.closest('.code-block')?.querySelector('pre code');
+  if (!codeEl) return;
+  try {
+    await navigator.clipboard.writeText(codeEl.textContent || '');
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+  } catch (_) {}
+});
 
 async function api(path, opts = {}) {
   const headers = Object.assign({}, opts.headers || {});
@@ -495,7 +727,8 @@ async function initApp() {
     document.getElementById('header-engine').textContent =
       'CiteMem · ' + (emb.retrieval_mode === 'hybrid' ? 'Hybrid' : 'Lexical');
     document.getElementById('header-model').textContent =
-      s.configured ? `${s.chat_provider}/${s.chat_model}` : 'not configured';
+      s.configured ? `${s.chat_provider} · ${s.chat_model}` : 'Setup AI Model';
+    refreshHeaderCost();
 
     if (!s.configured) {
       renderOnboarding();
@@ -599,6 +832,7 @@ async function sendMessage() {
   document.getElementById('btn-send').disabled = true;
   try {
     await consumeSSE('/chat', { message: text, client: CLIENT_ID, attachments: attIds });
+    refreshHeaderCost();
   } finally {
     document.getElementById('btn-send').disabled = false;
     input.focus();
@@ -701,7 +935,21 @@ async function loadMemoryDrawer() {
         <div class="stat"><div class="k">Friend Facts</div><div class="v">${st.friend_facts} (${st.verified_facts} ✓)</div></div>
         <div class="stat"><div class="k">Pending Src</div><div class="v">${st.pending_sources} / ${st.total_sources}</div></div>
       </div>
-      <div class="muted">Embedding mode: <strong>${esc(st.embedding.model)}</strong> · Namespace: <code>${esc(st.namespace)}</code></div>
+      <div class="muted">
+        Embedding: <strong>${esc(st.embedding.model)}</strong> · Extraction: <code>${esc((modelState && modelState.settings && modelState.settings.extraction_provider) || 'auto')}/${esc((modelState && modelState.settings && modelState.settings.extraction_model) || '')}</code>
+        · <a href="#" id="mem-open-models" style="color:var(--accent)">Change model</a>
+      </div>
+      <div id="mem-sync-msg" class="muted"></div>
+
+      <div class="setup-box" id="mem-dropzone" style="border-style:dashed;cursor:pointer">
+        <div class="row" style="justify-content:space-between">
+          <strong>Upload Files Directly to Memory</strong>
+          <button class="small primary" id="btn-mem-upload" type="button">Choose Files</button>
+        </div>
+        <div class="muted">Drop or choose PDF, DOCX, TXT, MD, CSV, or JSON files — MayaKeeps extracts text, ingests quote-backed chunks into CiteMem, and syncs automatically.</div>
+        <input type="file" id="mem-file-input" style="display:none" multiple accept=".pdf,.docx,.txt,.md,.csv,.json" />
+        <div id="mem-upload-msg" class="muted"></div>
+      </div>
 
       <div>
         <strong style="display:block;margin-bottom:8px">Derived Subject Profiles (auto-invalidated on revision)</strong>
@@ -721,6 +969,63 @@ async function loadMemoryDrawer() {
     document.getElementById('tab-friend').onclick = () => { memorySubjectTab = 'friend'; loadMemoryDrawer(); };
     document.getElementById('tab-maya').onclick = () => { memorySubjectTab = 'maya'; loadMemoryDrawer(); };
     document.getElementById('chk-refuted').onchange = e => { showRefuted = e.target.checked; loadMemoryDrawer(); };
+
+    document.getElementById('mem-open-models').onclick = e => {
+      e.preventDefault();
+      closeDrawer('drawer-memory');
+      loadModelsDrawer();
+      openDrawer('drawer-models');
+    };
+
+    const uploadFilesToMemory = async fileList => {
+      const msg = document.getElementById('mem-upload-msg');
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+      const results = [];
+      for (const file of files) {
+        msg.style.color = 'var(--ink-dim)';
+        msg.textContent = `Uploading & extracting "${file.name}"...`;
+        try {
+          const headers = {};
+          const tok = localStorage.getItem('mayakeeps_token');
+          if (tok) headers['Authorization'] = 'Bearer ' + tok;
+          const resp = await fetch(`/memory/upload?name=${encodeURIComponent(file.name)}&subject=${encodeURIComponent(memorySubjectTab)}&sync=true`, {
+            method: 'POST',
+            headers,
+            body: file,
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+          const up = data.upload || {};
+          if (data.sync_error) {
+            results.push(`${up.filename}: ingested ${up.chunks_ingested} chunk(s), sync deferred (${data.sync_error})`);
+          } else {
+            results.push(`${up.filename}: ingested ${up.chunks_ingested} chunk(s) & synced`);
+          }
+        } catch (err) {
+          results.push(`${file.name}: ${err.message}`);
+        }
+      }
+      await loadMemoryDrawer();
+      const refreshedMsg = document.getElementById('mem-upload-msg');
+      if (refreshedMsg) {
+        refreshedMsg.style.color = 'var(--green)';
+        refreshedMsg.textContent = results.join(' · ');
+      }
+    };
+
+    const memInput = document.getElementById('mem-file-input');
+    const memDrop = document.getElementById('mem-dropzone');
+    document.getElementById('btn-mem-upload').onclick = e => { e.stopPropagation(); memInput.click(); };
+    memDrop.onclick = e => { if (e.target.closest('button')) return; memInput.click(); };
+    memInput.onchange = e => { uploadFilesToMemory(e.target.files); e.target.value = ''; };
+    memDrop.addEventListener('dragover', e => { e.preventDefault(); memDrop.style.borderColor = 'var(--accent)'; });
+    memDrop.addEventListener('dragleave', () => { memDrop.style.borderColor = ''; });
+    memDrop.addEventListener('drop', e => {
+      e.preventDefault();
+      memDrop.style.borderColor = '';
+      if (e.dataTransfer && e.dataTransfer.files) uploadFilesToMemory(e.dataTransfer.files);
+    });
 
     body.querySelectorAll('[data-hist]').forEach(btn => {
       btn.onclick = async () => {
@@ -763,13 +1068,42 @@ async function loadMemoryDrawer() {
 document.getElementById('btn-memory').onclick = () => { loadMemoryDrawer(); openDrawer('drawer-memory'); };
 document.getElementById('btn-mem-sync').onclick = async () => {
   const btn = document.getElementById('btn-mem-sync');
+  const msg = document.getElementById('mem-sync-msg');
   btn.disabled = true; btn.textContent = 'Processing...';
-  try { await api('/memory/sync', { method: 'POST' }); await loadMemoryDrawer(); }
-  catch (e) { alert(e.message); }
-  finally { btn.disabled = false; btn.textContent = 'Process Pending Now'; }
+  if (msg) { msg.style.color = 'var(--ink-dim)'; msg.textContent = 'Syncing pending memories...'; }
+  try {
+    const res = await api('/memory/sync', { method: 'POST' });
+    await loadMemoryDrawer();
+    const afterMsg = document.getElementById('mem-sync-msg');
+    if (afterMsg && res.result) {
+      afterMsg.style.color = 'var(--green)';
+      afterMsg.textContent = `Processed ${res.result.processed_sources} source(s), refreshed ${res.result.profiles_refreshed} profile(s).`;
+    }
+  } catch (e) {
+    const errMsg = document.getElementById('mem-sync-msg');
+    if (errMsg) {
+      errMsg.style.color = 'var(--red)';
+      errMsg.textContent = `Sync failed: ${e.message}`;
+    } else {
+      alert(e.message);
+    }
+  } finally { btn.disabled = false; btn.textContent = 'Process Pending Now'; }
 };
 
 // --- Models Drawer ----------------------------------------------------------
+const modelCatalogCache = {};
+
+async function verifyProviderLive(provider, { force = false } = {}) {
+  if (!force && modelCatalogCache[provider]) return modelCatalogCache[provider];
+  const res = await api('/models/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider }),
+  });
+  modelCatalogCache[provider] = res;
+  return res;
+}
+
 async function loadModelsDrawer() {
   const body = document.getElementById('models-body');
   try {
@@ -780,23 +1114,33 @@ async function loadModelsDrawer() {
     const rt = oai.settings;
     body.innerHTML = `
       <div class="setup-box">
-        <strong>ChatGPT Subscription (Default, $0 API cost)</strong>
-        <div class="muted">${st.connected ? 'Connected as ' + esc(st.email || 'ChatGPT user') : 'Not connected'}</div>
+        <div class="row" style="justify-content:space-between">
+          <strong>ChatGPT Subscription (Default, $0 API cost)</strong>
+          <span class="pill ${st.connected ? 'green' : ''}" id="verify-pill-chatgpt">${st.connected ? 'Connected' : 'Not connected'}</span>
+        </div>
+        <div class="muted">${st.connected ? 'Signed in as ' + esc(st.email || 'ChatGPT user') : 'Connect your ChatGPT plan to chat and extract memories.'}</div>
         <div class="row">
           <button class="small primary" id="m-cg-login">${st.connected ? 'Reconnect ChatGPT' : 'Continue with ChatGPT'}</button>
+          ${st.connected ? '<button class="small" data-verify-prov="chatgpt">Verify &amp; List Models</button>' : ''}
           ${st.connected ? '<button class="small danger" id="m-cg-disc">Disconnect</button>' : ''}
           <span class="muted" id="m-cg-msg"></span>
         </div>
+        <div id="verify-out-chatgpt"></div>
       </div>
 
       <div class="setup-box">
-        <strong>OpenAI API Key (Voice "Dots" + Hybrid Embeddings + Stickers)</strong>
-        <div class="muted">${oai.connected ? 'Connected (' + esc(oai.source) + ')' : 'Not configured — add a key to unlock Realtime Voice & semantic embeddings.'}</div>
+        <div class="row" style="justify-content:space-between">
+          <strong>OpenAI API Key (Voice "Dots" + Hybrid Embeddings + Stickers)</strong>
+          <span class="pill ${oai.connected ? 'green' : ''}" id="verify-pill-openai">${oai.connected ? 'Connected (' + esc(oai.source) + ')' : 'Not configured'}</span>
+        </div>
+        <div class="muted">${oai.connected ? 'Key active — click Verify to test connection and list available models.' : 'Add a key to unlock OpenAI API models, Realtime Voice &amp; semantic embeddings.'}</div>
         <div class="row">
           <input type="password" id="m-oai-key" placeholder="sk-..." style="flex:1" />
           <button class="small primary" id="m-oai-save">Save Key</button>
+          ${oai.connected ? '<button class="small" data-verify-prov="openai">Verify &amp; List Models</button>' : ''}
           ${oai.connected && oai.source === 'saved' ? '<button class="small danger" id="m-oai-disc">Clear</button>' : ''}
         </div>
+        <div id="verify-out-openai"></div>
         <div class="row" style="margin-top:6px">
           <label class="muted">Voice:</label>
           <select id="m-rt-voice">${oai.voices.map(v => `<option value="${esc(v.id)}" ${v.id===rt.voice?'selected':''}>${esc(v.name)}</option>`).join('')}</select>
@@ -806,43 +1150,184 @@ async function loadModelsDrawer() {
       </div>
 
       <div class="setup-box">
-        <strong>Active Providers &amp; Models</strong>
+        <div class="row" style="justify-content:space-between">
+          <strong>Active Providers &amp; Models</strong>
+          <button class="small" id="m-refresh-active">Verify &amp; Refresh Lists</button>
+        </div>
         <div class="row">
-          <label class="muted" style="width:90px">Chat:</label>
+          <label class="muted" style="width:82px">Chat:</label>
           <select id="m-chat-prov">
             <option value="chatgpt" ${s.chat_provider==='chatgpt'?'selected':''}>ChatGPT Plan</option>
             <option value="openai" ${s.chat_provider==='openai'?'selected':''}>OpenAI API</option>
             <option value="gemini" ${s.chat_provider==='gemini'?'selected':''}>Gemini API</option>
+            <option value="grok" ${s.chat_provider==='grok'?'selected':''}>Grok (xAI)</option>
             <option value="local" ${s.chat_provider==='local'?'selected':''}>Local (Ollama/OpenAI-compat)</option>
           </select>
-          <input id="m-chat-model" value="${esc(s.chat_model)}" style="flex:1" />
+          <select id="m-chat-select" style="flex:1"></select>
         </div>
         <div class="row">
-          <label class="muted" style="width:90px">Extraction:</label>
+          <label class="muted" style="width:82px"></label>
+          <input id="m-chat-model" value="${esc(s.chat_model)}" placeholder="Custom or selected chat model ID" style="flex:1" />
+        </div>
+        <div class="row">
+          <label class="muted" style="width:82px">Extraction:</label>
           <select id="m-ext-prov">
             <option value="chatgpt" ${s.extraction_provider==='chatgpt'?'selected':''}>ChatGPT Plan</option>
             <option value="openai" ${s.extraction_provider==='openai'?'selected':''}>OpenAI API</option>
             <option value="gemini" ${s.extraction_provider==='gemini'?'selected':''}>Gemini API</option>
-            <option value="local" ${s.extraction_provider==='local'?'selected':''}>Local (Ollama)</option>
+            <option value="grok" ${s.extraction_provider==='grok'?'selected':''}>Grok (xAI)</option>
+            <option value="local" ${s.extraction_provider==='local'?'selected':''}>Local (Ollama/OpenAI-compat)</option>
           </select>
-          <input id="m-ext-model" value="${esc(s.extraction_model)}" style="flex:1" />
+          <select id="m-ext-select" style="flex:1"></select>
+        </div>
+        <div class="row">
+          <label class="muted" style="width:82px"></label>
+          <input id="m-ext-model" value="${esc(s.extraction_model)}" placeholder="Custom or selected extraction model ID" style="flex:1" />
         </div>
         <div class="row">
           <button class="small primary" id="m-apply">Apply Selection</button>
           <span class="muted" id="m-apply-msg"></span>
         </div>
+        <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--rule)">
+          <span class="muted" style="font-size:12px">Best Value presets:</span>
+          <button class="small" data-preset="openai" ${oai.connected ? '' : 'disabled'}>OpenAI</button>
+          <button class="small" data-preset="gemini" ${st.gemini.connected ? '' : 'disabled'}>Gemini</button>
+          <button class="small" data-preset="grok" ${st.grok && st.grok.connected ? '' : 'disabled'}>Grok</button>
+          <button class="small" data-preset="chatgpt" ${st.connected ? '' : 'disabled'}>ChatGPT ($0)</button>
+        </div>
       </div>
 
       <div class="setup-box">
-        <strong>Optional: Gemini API Key</strong>
-        <div class="muted">${st.gemini.connected ? 'Connected (' + esc(st.gemini.source) + ')' : 'Not configured'}</div>
-        <div class="row">
-          <input type="password" id="m-gem-key" placeholder="AIza..." style="flex:1" />
-          <button class="small" id="m-gem-save">Save Key</button>
-          ${st.gemini.connected && st.gemini.source === 'saved' ? '<button class="small danger" id="m-gem-disc">Clear</button>' : ''}
+        <div class="row" style="justify-content:space-between">
+          <strong>Google Gemini (Account Sign-In or API Key)</strong>
+          <span class="pill ${st.gemini.connected ? 'green' : ''}" id="verify-pill-gemini">${st.gemini.connected ? 'Connected (' + esc(st.gemini.email || st.gemini.source) + ')' : 'Not configured'}</span>
         </div>
+        <div class="muted">${st.gemini.connected ? 'Connected — click Verify to test connection and list available Gemini models.' : 'Sign in with a Google Account (OAuth / gcloud ADC) or paste a Gemini API key from Google AI Studio.'}</div>
+        <div class="row">
+          <button class="small primary" id="m-gem-login">${st.gemini.auth_mode === 'oauth' ? 'Reconnect Google' : (st.gemini.adc_available && !st.gemini.oauth_configured ? 'Connect Google (ADC)' : 'Sign in with Google')}</button>
+          ${st.gemini.connected ? '<button class="small" data-verify-prov="gemini">Verify &amp; List Models</button>' : ''}
+          ${st.gemini.connected && st.gemini.source !== 'env' ? '<button class="small danger" id="m-gem-disc">Disconnect</button>' : ''}
+        </div>
+        <div class="row">
+          <input type="password" id="m-gem-key" placeholder="AIza... (optional API key)" style="flex:1" />
+          <button class="small" id="m-gem-save">Save Key</button>
+        </div>
+        <div class="muted" id="m-gem-msg"></div>
+        <div id="verify-out-gemini"></div>
+      </div>
+
+      <div class="setup-box">
+        <div class="row" style="justify-content:space-between">
+          <strong>xAI Grok (Account Sign-In or API Key)</strong>
+          <span class="pill ${st.grok && st.grok.connected ? 'green' : ''}" id="verify-pill-grok">${st.grok && st.grok.connected ? 'Connected (' + esc(st.grok.email || st.grok.source) + ')' : 'Not configured'}</span>
+        </div>
+        <div class="muted">${st.grok && st.grok.connected ? 'Connected — click Verify to test connection and list available Grok models.' : 'Sign in with an xAI account (OAuth) or paste an XAI_API_KEY from console.x.ai.'}</div>
+        <div class="row">
+          <button class="small primary" id="m-grok-login">${st.grok && st.grok.auth_mode === 'oauth' ? 'Reconnect xAI' : 'Sign in with xAI'}</button>
+          ${st.grok && st.grok.connected ? '<button class="small" data-verify-prov="grok">Verify &amp; List Models</button>' : ''}
+          ${st.grok && st.grok.connected && st.grok.source !== 'env' ? '<button class="small danger" id="m-grok-disc">Disconnect</button>' : ''}
+        </div>
+        <div class="row">
+          <input type="password" id="m-grok-key" placeholder="xai-... (optional API key)" style="flex:1" />
+          <button class="small" id="m-grok-save">Save Key</button>
+        </div>
+        <div class="muted" id="m-grok-msg"></div>
+        <div id="verify-out-grok"></div>
+      </div>
+
+      <div class="setup-box">
+        <div class="row" style="justify-content:space-between">
+          <strong>Optional: Local Server (Ollama / OpenAI-compatible)</strong>
+          <span class="pill" id="verify-pill-local">Not checked</span>
+        </div>
+        <div class="muted">Connects to <code>MAYAKEEPS_CHAT_OPENAI_URL</code> or Ollama (<code>OLLAMA_HOST</code>). Click Verify to check connection and list available local models.</div>
+        <div class="row">
+          <button class="small" data-verify-prov="local">Verify &amp; List Models</button>
+        </div>
+        <div id="verify-out-local"></div>
       </div>
     `;
+
+    function renderVerifyResult(prov, res) {
+      const pill = document.getElementById('verify-pill-' + prov);
+      const out = document.getElementById('verify-out-' + prov);
+      if (!pill || !out) return;
+      if (res.ok) {
+        pill.className = 'pill green';
+        pill.textContent = `Verified · ${res.latency_ms}ms · ${res.model_count} model${res.model_count === 1 ? '' : 's'}`;
+        if (!res.models.length) {
+          out.innerHTML = `<div class="muted" style="margin-top:6px">Connected to <code>${esc(res.endpoint)}</code>, but no models were returned.</div>`;
+        } else {
+          out.innerHTML = `
+            <div class="muted" style="margin-top:6px">Available models from <code>${esc(res.endpoint)}</code> (click to use for Chat):</div>
+            <div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px">
+              ${res.models.map(m => `<button class="small" data-pick-prov="${esc(prov)}" data-pick-model="${esc(m.id)}" title="Use ${esc(m.id)} for Chat">${esc(m.name || m.id)}</button>`).join('')}
+            </div>
+          `;
+          out.querySelectorAll('[data-pick-model]').forEach(btn => {
+            btn.onclick = () => {
+              document.getElementById('m-chat-prov').value = btn.dataset.pickProv;
+              document.getElementById('m-chat-model').value = btn.dataset.pickModel;
+              populateRoleSelect('chat', btn.dataset.pickProv, btn.dataset.pickModel);
+              document.getElementById('m-apply-msg').textContent = `Selected ${btn.dataset.pickModel} — click Apply Selection to save.`;
+            };
+          });
+        }
+      } else {
+        pill.className = 'pill red';
+        pill.textContent = 'Connection failed';
+        out.innerHTML = `<div class="muted" style="color:var(--red);margin-top:6px">${esc(res.error || 'Could not verify connection.')}</div>`;
+      }
+    }
+
+    async function populateRoleSelect(role, prov, currentVal, { force = false } = {}) {
+      const sel = document.getElementById('m-' + role + '-select');
+      const inp = document.getElementById('m-' + role + '-model');
+      if (!sel || !inp) return;
+      sel.innerHTML = '<option value="">Loading available models...</option>';
+      try {
+        const res = await verifyProviderLive(prov, { force });
+        renderVerifyResult(prov, res);
+        const models = (res.ok && Array.isArray(res.models)) ? res.models : [];
+        if (!models.length) {
+          sel.innerHTML = `<option value="${esc(currentVal)}">${res.ok ? 'No models found (enter custom below)' : 'Unavailable — ' + esc(res.error || 'check connection')}</option>`;
+          return;
+        }
+        const ids = new Set(models.map(m => m.id));
+        let opts = models.map(m => `<option value="${esc(m.id)}" ${m.id === currentVal ? 'selected' : ''}>${esc(m.name || m.id)}</option>`).join('');
+        if (currentVal && !ids.has(currentVal)) {
+          opts = `<option value="${esc(currentVal)}" selected>${esc(currentVal)} (custom)</option>` + opts;
+        }
+        sel.innerHTML = opts;
+        if (!currentVal || (force && !ids.has(currentVal))) {
+          inp.value = sel.value;
+        }
+      } catch (e) {
+        sel.innerHTML = `<option value="${esc(currentVal)}">Error loading models</option>`;
+      }
+    }
+
+    body.querySelectorAll('[data-verify-prov]').forEach(btn => {
+      btn.onclick = async () => {
+        const prov = btn.dataset.verifyProv;
+        const orig = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Verifying...';
+        try {
+          const res = await verifyProviderLive(prov, { force: true });
+          renderVerifyResult(prov, res);
+          if (document.getElementById('m-chat-prov').value === prov) {
+            populateRoleSelect('chat', prov, document.getElementById('m-chat-model').value);
+          }
+          if (document.getElementById('m-ext-prov').value === prov) {
+            populateRoleSelect('ext', prov, document.getElementById('m-ext-model').value);
+          }
+        } finally {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      };
+    });
 
     document.getElementById('m-cg-login').onclick = async () => {
       const msg = document.getElementById('m-cg-msg');
@@ -854,10 +1339,11 @@ async function loadModelsDrawer() {
       } catch (e) { msg.textContent = e.message; }
     };
     const cgDisc = document.getElementById('m-cg-disc');
-    if (cgDisc) cgDisc.onclick = async () => { await api('/models/chatgpt/disconnect', { method: 'POST' }); await initApp(); loadModelsDrawer(); };
+    if (cgDisc) cgDisc.onclick = async () => { delete modelCatalogCache.chatgpt; await api('/models/chatgpt/disconnect', { method: 'POST' }); await initApp(); loadModelsDrawer(); };
 
     document.getElementById('m-oai-save').onclick = async () => {
       try {
+        delete modelCatalogCache.openai;
         await api('/models/openai/key', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({ api_key: document.getElementById('m-oai-key').value }),
@@ -866,7 +1352,7 @@ async function loadModelsDrawer() {
       } catch (e) { alert(e.message); }
     };
     const oaiDisc = document.getElementById('m-oai-disc');
-    if (oaiDisc) oaiDisc.onclick = async () => { await api('/models/openai/disconnect', { method: 'POST' }); await initApp(); loadModelsDrawer(); };
+    if (oaiDisc) oaiDisc.onclick = async () => { delete modelCatalogCache.openai; await api('/models/openai/disconnect', { method: 'POST' }); await initApp(); loadModelsDrawer(); };
 
     document.getElementById('m-rt-save').onclick = async () => {
       await api('/models/openai/realtime', {
@@ -879,8 +1365,54 @@ async function loadModelsDrawer() {
       loadModelsDrawer();
     };
 
+    const _activeLoginTimers = {};
+    function pollProviderLogin(provKey, msgEl) {
+      if (_activeLoginTimers[provKey]) clearInterval(_activeLoginTimers[provKey]);
+      let tries = 0;
+      const timer = setInterval(async () => {
+        tries++;
+        if (tries > 90) { clearInterval(timer); delete _activeLoginTimers[provKey]; return; }
+        try {
+          const cur = await api('/models/status');
+          const info = cur[provKey] || {};
+          if (info.connected && info.auth_mode === 'oauth') {
+            clearInterval(timer);
+            delete _activeLoginTimers[provKey];
+            delete modelCatalogCache[provKey];
+            await initApp();
+            loadModelsDrawer();
+          } else if (info.login && info.login.state === 'error') {
+            clearInterval(timer);
+            delete _activeLoginTimers[provKey];
+            msgEl.textContent = info.login.message || 'Sign-in failed.';
+          }
+        } catch (_) {}
+      }, 2000);
+      _activeLoginTimers[provKey] = timer;
+    }
+
+    document.getElementById('m-gem-login').onclick = async () => {
+      const msg = document.getElementById('m-gem-msg');
+      msg.textContent = 'Starting Google sign-in...';
+      try {
+        const r = await api('/models/gemini/login', { method: 'POST' });
+        if (r.connected) {
+          delete modelCatalogCache.gemini;
+          await initApp();
+          loadModelsDrawer();
+          return;
+        }
+        if (r.url) {
+          window.open(r.url, '_blank');
+          msg.textContent = 'Complete Google sign-in in your browser...';
+          pollProviderLogin('gemini', msg);
+        }
+      } catch (e) { msg.textContent = e.message; }
+    };
+
     document.getElementById('m-gem-save').onclick = async () => {
       try {
+        delete modelCatalogCache.gemini;
         await api('/models/gemini/key', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({ api_key: document.getElementById('m-gem-key').value }),
@@ -889,18 +1421,68 @@ async function loadModelsDrawer() {
       } catch (e) { alert(e.message); }
     };
     const gemDisc = document.getElementById('m-gem-disc');
-    if (gemDisc) gemDisc.onclick = async () => { await api('/models/gemini/disconnect', { method: 'POST' }); await initApp(); loadModelsDrawer(); };
+    if (gemDisc) gemDisc.onclick = async () => { delete modelCatalogCache.gemini; await api('/models/gemini/disconnect', { method: 'POST' }); await initApp(); loadModelsDrawer(); };
+
+    document.getElementById('m-grok-login').onclick = async () => {
+      const msg = document.getElementById('m-grok-msg');
+      msg.textContent = 'Starting xAI sign-in...';
+      try {
+        const r = await api('/models/grok/login', { method: 'POST' });
+        if (r.url) {
+          window.open(r.url, '_blank');
+          msg.textContent = 'Complete xAI sign-in in your browser...';
+          pollProviderLogin('grok', msg);
+        }
+      } catch (e) { msg.textContent = e.message; }
+    };
+
+    document.getElementById('m-grok-save').onclick = async () => {
+      try {
+        delete modelCatalogCache.grok;
+        await api('/models/grok/key', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ api_key: document.getElementById('m-grok-key').value }),
+        });
+        await initApp(); loadModelsDrawer();
+      } catch (e) { alert(e.message); }
+    };
+    const grokDisc = document.getElementById('m-grok-disc');
+    if (grokDisc) grokDisc.onclick = async () => { delete modelCatalogCache.grok; await api('/models/grok/disconnect', { method: 'POST' }); await initApp(); loadModelsDrawer(); };
 
     for (const [role, localModel] of [['chat', st.local_chat_model], ['ext', st.local_extraction_model]]) {
       const provider = document.getElementById('m-' + role + '-prov');
+      const selectEl = document.getElementById('m-' + role + '-select');
       const model = document.getElementById('m-' + role + '-model');
       const originalProvider = provider.value;
       const originalModel = model.value;
-      provider.onchange = () => {
+
+      selectEl.onchange = () => {
+        if (selectEl.value) model.value = selectEl.value;
+      };
+      provider.onchange = async () => {
         if (provider.value === originalProvider) model.value = originalModel;
         else if (provider.value === 'local') model.value = localModel;
+        else model.value = '';
+        await populateRoleSelect(role, provider.value, model.value);
+        if (!model.value && selectEl.value) model.value = selectEl.value;
       };
     }
+
+    document.getElementById('m-refresh-active').onclick = async () => {
+      const btn = document.getElementById('m-refresh-active');
+      btn.disabled = true;
+      btn.textContent = 'Verifying...';
+      try {
+        await Promise.all([
+          populateRoleSelect('chat', document.getElementById('m-chat-prov').value, document.getElementById('m-chat-model').value, { force: true }),
+          populateRoleSelect('ext', document.getElementById('m-ext-prov').value, document.getElementById('m-ext-model').value, { force: true }),
+        ]);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Verify & Refresh Lists';
+      }
+    };
+
     document.getElementById('m-apply').onclick = async () => {
       const msg = document.getElementById('m-apply-msg');
       try {
@@ -917,6 +1499,40 @@ async function loadModelsDrawer() {
         await initApp();
       } catch (e) { msg.textContent = e.message; }
     };
+
+    body.querySelectorAll('[data-preset]').forEach(btn => {
+      btn.onclick = async () => {
+        const msg = document.getElementById('m-apply-msg');
+        btn.disabled = true;
+        msg.textContent = `Applying ${btn.dataset.preset} preset...`;
+        try {
+          const res = await api('/models/preset', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ provider: btn.dataset.preset }),
+          });
+          msg.textContent = `Applied ${res.label}: Chat ${res.chat_model}, Extraction ${res.extraction_model}`;
+          await initApp();
+          loadModelsDrawer();
+        } catch (e) {
+          msg.textContent = e.message;
+        } finally {
+          btn.disabled = false;
+        }
+      };
+    });
+
+    // Auto-verify active Chat & Extraction providers when Models drawer opens
+    if (s.configured) {
+      populateRoleSelect('chat', s.chat_provider, s.chat_model);
+      if (s.extraction_provider !== s.chat_provider) {
+        populateRoleSelect('ext', s.extraction_provider, s.extraction_model);
+      } else {
+        populateRoleSelect('chat', s.chat_provider, s.chat_model).then(() => {
+          populateRoleSelect('ext', s.extraction_provider, s.extraction_model);
+        });
+      }
+    }
   } catch (e) { body.innerHTML = `<div class="muted">Error: ${esc(e.message)}</div>`; }
 }
 document.getElementById('btn-models').onclick = () => { loadModelsDrawer(); openDrawer('drawer-models'); };
@@ -949,7 +1565,7 @@ async function loadTasksDrawer() {
         </div>
         ${habits.habits.map(h => `
           <div class="row" style="justify-content:space-between">
-            <span>${esc(h.name)} <span class="muted">(${esc(h.schedule_kind)})</span></span>
+            <span>${esc(h.name)} <span class="muted">(${esc(h.schedule_kind)})</span>${h.streak ? ` <span class="pill green">🔥 ${h.streak}d</span>` : ''}</span>
             <button class="small" data-checkin="${h.id}">Check in</button>
           </div>
         `).join('') || '<div class="muted">No active habits.</div>'}
@@ -1011,33 +1627,347 @@ async function loadTasksDrawer() {
 document.getElementById('btn-tasks').onclick = () => { loadTasksDrawer(); openDrawer('drawer-tasks'); };
 
 // --- Usage Drawer -----------------------------------------------------------
+function fmtUsd(val, billingMode) {
+  if (billingMode === 'subscription') return '$0.00 (Plan)';
+  if (billingMode === 'local') return '$0.00 (Local)';
+  if (val == null) return '—';
+  if (val === 0) return '$0.00';
+  if (val < 0.01) return '$' + val.toFixed(4);
+  return '$' + val.toFixed(3);
+}
+
 async function loadUsageDrawer() {
   const body = document.getElementById('usage-body');
   try {
     const u = await api('/usage');
     const st = u.session.totals;
     const wk = u.week.totals;
+    const b = u.budget || {};
+    const prefs = u.preferences || {};
+    const budgetBanner = b.over_budget
+      ? `<div class="setup-box" style="border-color:var(--red)"><strong style="color:var(--red)">Weekly Budget Reached:</strong> $${(b.week_cost_usd || 0).toFixed(3)} / $${b.weekly_budget_usd.toFixed(2)}</div>`
+      : b.near_budget
+      ? `<div class="setup-box" style="border-color:var(--accent)"><strong>Approaching Weekly Budget:</strong> $${(b.week_cost_usd || 0).toFixed(3)} / $${b.weekly_budget_usd.toFixed(2)} (${Math.round((b.ratio || 0) * 100)}%)</div>`
+      : '';
     body.innerHTML = `
+      ${budgetBanner}
       <div class="stat-grid">
         <div class="stat"><div class="k">Session Calls</div><div class="v">${st.requests}</div></div>
-        <div class="stat"><div class="k">Session Tokens</div><div class="v">${st.total_tokens ?? '—'}</div></div>
-        <div class="stat"><div class="k">Week Calls</div><div class="v">${wk.requests}</div></div>
-        <div class="stat"><div class="k">Week Tokens</div><div class="v">${wk.total_tokens ?? '—'}</div></div>
+        <div class="stat"><div class="k">Session Est. Cost</div><div class="v">${esc(fmtUsd(st.estimated_cost_usd, st.billing_mode))}</div></div>
+        <div class="stat"><div class="k">Week Tokens</div><div class="v">${(wk.total_tokens ?? 0).toLocaleString()}</div></div>
+        <div class="stat"><div class="k">Week Est. Cost</div><div class="v">${esc(fmtUsd(wk.estimated_cost_usd, wk.billing_mode))}</div></div>
       </div>
-      <div class="muted">Timezone: ${esc(u.timezone)}</div>
+      <div class="muted">
+        Session tokens: ${(st.total_tokens ?? 0).toLocaleString()} (in: ${(st.input_tokens ?? 0).toLocaleString()} · out: ${(st.output_tokens ?? 0).toLocaleString()}) · Timezone: ${esc(u.timezone)}
+      </div>
+      <div class="setup-box">
+        <strong>Weekly Budget Guardrail &amp; Check-Ins</strong>
+        <div class="row">
+          <label class="muted">Weekly budget ($):</label>
+          <input id="pref-budget" type="number" step="0.5" min="0" placeholder="e.g. 5.00" value="${prefs.weekly_budget_usd != null ? esc(prefs.weekly_budget_usd) : ''}" style="width:110px" />
+          <label class="muted" style="display:flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="pref-checkin" ${prefs.checkin_enabled !== false ? 'checked' : ''} /> Morning / Evening check-ins
+          </label>
+          <button class="small primary" id="pref-save">Save</button>
+        </div>
+        <div class="muted" id="pref-msg"></div>
+      </div>
+      <div class="setup-box">
+        <strong>Local Backup &amp; Export</strong>
+        <div class="muted">Download a portable ZIP containing Markdown journal days, CiteMem memories JSON, tasks, and Keepsake Scrapbook metadata.</div>
+        <div class="row">
+          <button class="small primary" id="btn-export-backup">Download Full Backup (.zip)</button>
+        </div>
+      </div>
       <div class="setup-box">
         <strong>By Model (This Week)</strong>
         ${(u.week.by_model || []).map(m => `
           <div class="row" style="justify-content:space-between;font-size:13px">
-            <span>${esc(m.provider)} / ${esc(m.model)}</span>
-            <span class="muted">${m.requests} calls · ${m.total_tokens ?? '—'} tok</span>
+            <span>${esc(m.provider)} / <code>${esc(m.model)}</code></span>
+            <span class="muted">${m.requests} calls · ${(m.total_tokens ?? 0).toLocaleString()} tok · <strong style="color:var(--ink)">${esc(fmtUsd(m.estimated_cost_usd, m.billing_mode))}</strong></span>
           </div>
         `).join('') || '<div class="muted">No provider usage recorded yet.</div>'}
       </div>
+      <div class="setup-box">
+        <strong>Daily Breakdown (This Week)</strong>
+        ${(u.week.daily || []).filter(d => d.requests > 0).map(d => `
+          <div class="row" style="justify-content:space-between;font-size:13px">
+            <span>${esc(d.date)}</span>
+            <span class="muted">${d.requests} calls · ${(d.total_tokens ?? 0).toLocaleString()} tok · <strong style="color:var(--ink)">${esc(fmtUsd(d.estimated_cost_usd, d.billing_mode))}</strong></span>
+          </div>
+        `).join('') || '<div class="muted">No daily activity yet this week.</div>'}
+      </div>
+      <div class="muted" style="font-size:11.5px">Estimates use published per-token API rates; subscription plans (ChatGPT) and local models show $0.00 API cost.</div>
     `;
+    document.getElementById('pref-save').onclick = async () => {
+      const msg = document.getElementById('pref-msg');
+      const rawBudget = document.getElementById('pref-budget').value.trim();
+      try {
+        await api('/preferences', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            weekly_budget_usd: rawBudget === '' ? null : Number(rawBudget),
+            checkin_enabled: document.getElementById('pref-checkin').checked,
+          }),
+        });
+        msg.textContent = 'Preferences saved!';
+        loadUsageDrawer();
+      } catch (e) { msg.textContent = e.message; }
+    };
+    document.getElementById('btn-export-backup').onclick = async () => {
+      const headers = {};
+      const tok = localStorage.getItem('mayakeeps_token');
+      if (tok) headers['Authorization'] = 'Bearer ' + tok;
+      const resp = await fetch('/export/backup', { headers });
+      if (!resp.ok) { alert('Backup export failed.'); return; }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mayakeeps-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
   } catch (e) { body.innerHTML = `<div class="muted">Error: ${esc(e.message)}</div>`; }
 }
 document.getElementById('btn-usage').onclick = () => { loadUsageDrawer(); openDrawer('drawer-usage'); };
+
+// --- Search Drawer ----------------------------------------------------------
+async function runSearch() {
+  const q = document.getElementById('search-query').value.trim();
+  const out = document.getElementById('search-results');
+  if (!q) { out.innerHTML = '<div class="muted">Enter a keyword to search.</div>'; return; }
+  out.innerHTML = '<div class="muted">Searching...</div>';
+  try {
+    const res = await api(`/search?q=${encodeURIComponent(q)}&limit=20`);
+    const sections = [];
+    if (res.memories && res.memories.length) {
+      sections.push(`<div class="setup-box"><strong>CiteMem Memories (${res.memories.length})</strong>${res.memories.map(m => `
+        <div style="font-size:13px;padding:4px 0;border-top:1px solid var(--rule)">
+          <div><strong>${esc(m.key)}</strong> <span class="pill">${esc(m.status)}</span></div>
+          <div class="muted">“${esc(m.quote || m.text)}”</div>
+        </div>
+      `).join('')}</div>`);
+    }
+    if (res.scrapbook && res.scrapbook.length) {
+      sections.push(`<div class="setup-box"><strong>Keepsake Scrapbook (${res.scrapbook.length})</strong>${res.scrapbook.map(d => `
+        <div class="row" style="justify-content:space-between;font-size:13px;padding:4px 0;border-top:1px solid var(--rule)">
+          <span><strong>${esc(d.date)}</strong> — ${esc(d.title)} ${d.mood ? `<span class="muted">(${esc(d.mood)})</span>` : ''}</span>
+          <a class="nav-link" style="padding:3px 8px;font-size:12px" href="/scrapbook/?date=${encodeURIComponent(d.date)}">Open</a>
+        </div>
+      `).join('')}</div>`);
+    }
+    if (res.messages && res.messages.length) {
+      sections.push(`<div class="setup-box"><strong>Journal Entries (${res.messages.length})</strong>${res.messages.map(m => `
+        <div style="font-size:13px;padding:4px 0;border-top:1px solid var(--rule)">
+          <span class="muted">${esc(m.date)} · ${esc(m.role)}</span>
+          <div>${esc(m.content)}</div>
+        </div>
+      `).join('')}</div>`);
+    }
+    out.innerHTML = sections.length ? sections.join('') : `<div class="muted">No matches found for "${esc(q)}".</div>`;
+  } catch (e) {
+    out.innerHTML = `<div class="muted">Error: ${esc(e.message)}</div>`;
+  }
+}
+document.getElementById('btn-search').onclick = () => {
+  openDrawer('drawer-search');
+  setTimeout(() => document.getElementById('search-query').focus(), 40);
+};
+document.getElementById('btn-search-go').onclick = runSearch;
+document.getElementById('search-query').addEventListener('keydown', e => {
+  if (e.key === 'Enter') runSearch();
+});
+
+// --- OS Command Suggestions Drawer ------------------------------------------
+let selectedOsTab = null;
+
+async function loadCommandsDrawer(osOverride = null) {
+  const body = document.getElementById('commands-body');
+  body.innerHTML = '<div class="muted">Loading OS-tailored commands...</div>';
+  try {
+    const url = osOverride ? `/system/commands?os_name=${encodeURIComponent(osOverride)}` : '/system/commands';
+    const data = await api(url);
+    const p = data.profile;
+    selectedOsTab = p.os_id;
+    const tabsHtml = ['macos', 'windows', 'linux'].map(id => {
+      const lbl = id === 'macos' ? 'macOS' : id === 'windows' ? 'Windows' : 'Linux';
+      const isDet = id === data.detected_os ? ' (this machine)' : '';
+      return `<button class="small ${id === p.os_id ? 'active' : ''}" data-os-tab="${id}">${lbl}${isDet}</button>`;
+    }).join('');
+
+    const catsHtml = (data.categories || []).map(cat => `
+      <div class="setup-box">
+        <strong>${esc(cat.category)}</strong>
+        ${(cat.items || []).map(item => `
+          <div style="padding:6px 0;border-top:1px solid var(--rule);display:flex;flex-direction:column;gap:4px">
+            <div class="row" style="justify-content:space-between">
+              <span style="font-size:13px"><strong>${esc(item.title)}</strong></span>
+              <div class="row" style="gap:4px">
+                <button class="small" data-copy-cmd="${esc(item.command)}">Copy</button>
+                <button class="small" data-ask-cmd="${esc(item.command)}" data-ask-os="${esc(p.os_label)}">Ask Maya</button>
+              </div>
+            </div>
+            <code style="display:block;padding:6px 8px;border-radius:7px;background:var(--panel-2);font-size:12px;overflow-x:auto">${esc(item.command)}</code>
+            <div class="muted" style="font-size:12px">${esc(item.desc)}</div>
+          </div>
+        `).join('')}
+      </div>
+    `).join('');
+
+    body.innerHTML = `
+      <div class="row" style="justify-content:space-between;flex-wrap:wrap">
+        <span class="pill green">Detected: ${esc(data.detected_os === 'macos' ? 'macOS' : data.detected_os === 'windows' ? 'Windows' : 'Linux')}</span>
+        <span class="muted">Shell: <strong>${esc(p.shell)}</strong> · Widget hotkey: <code>${esc(p.hotkey)}</code></span>
+      </div>
+      <div class="tabs">${tabsHtml}</div>
+      ${catsHtml}
+    `;
+
+    body.querySelectorAll('[data-os-tab]').forEach(btn => {
+      btn.onclick = () => loadCommandsDrawer(btn.dataset.osTab);
+    });
+    body.querySelectorAll('[data-copy-cmd]').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(btn.dataset.copyCmd);
+          btn.textContent = 'Copied!';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+        } catch (_) {}
+      };
+    });
+    body.querySelectorAll('[data-ask-cmd]').forEach(btn => {
+      btn.onclick = () => {
+        closeDrawer('drawer-commands');
+        const input = document.getElementById('msg-input');
+        input.value = `Explain how this ${btn.dataset.askOs} command works and when I should use it: \`${btn.dataset.askCmd}\``;
+        input.focus();
+      };
+    });
+  } catch (e) {
+    body.innerHTML = `<div class="muted">Error: ${esc(e.message)}</div>`;
+  }
+}
+document.getElementById('btn-commands').onclick = () => { loadCommandsDrawer(selectedOsTab); openDrawer('drawer-commands'); };
+
+// --- Weekly Digest Drawer & Live Persona Switcher ---------------------------
+let lastDigestMarkdown = '';
+
+async function loadDigestDrawer() {
+  const body = document.getElementById('digest-body');
+  body.innerHTML = '<div class="muted">Building your 7-day reflection digest...</div>';
+  try {
+    const d = await api('/digest/weekly');
+    lastDigestMarkdown = d.summary_markdown || '';
+    const moodsHtml = (d.moods || []).map(m => `
+      <div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--rule);align-items:center">
+        <div class="row" style="gap:8px">
+          ${m.hero_image_url ? `<img src="${esc(m.hero_image_url)}" alt="" style="width:32px;height:32px;border-radius:7px;object-fit:contain;background:var(--panel-2)" />` : ''}
+          <div>
+            <div><strong>${esc(m.date)}</strong> — ${esc(m.title)}</div>
+            <div class="muted">${esc(m.mood_emoji)} ${esc(m.mood)}</div>
+          </div>
+        </div>
+        ${m.mood_color && /^#[0-9a-fA-F]{3,8}$/.test(m.mood_color) ? `<span style="width:14px;height:14px;border-radius:50%;background:${esc(m.mood_color)};border:1px solid var(--rule-2);flex-shrink:0"></span>` : ''}
+      </div>
+    `).join('') || '<div class="muted">No Keepsake moods recorded in the past 7 days yet.</div>';
+
+    const habitsHtml = (d.tasks.habits || []).map(h => `
+      <div class="row" style="justify-content:space-between;font-size:13px">
+        <span>${esc(h.name)}</span>
+        <span class="muted">${h.checkins_this_week} check-ins · <strong style="color:var(--green)">🔥 ${h.streak}d streak</strong></span>
+      </div>
+    `).join('') || '<div class="muted">No active habits yet.</div>';
+
+    const factsHtml = (d.memories.recent_facts || []).map(f => `
+      <div style="font-size:13px;padding:4px 0;border-top:1px solid var(--rule)">
+        <strong>${esc(f.key)}</strong> <span class="pill">${esc(f.status)}</span>
+        <div class="muted">“${esc(f.quote || f.text)}”</div>
+      </div>
+    `).join('') || '<div class="muted">No new memories extracted this week yet.</div>';
+
+    body.innerHTML = `
+      <div class="muted">Period: <strong>${esc(d.period.start)}</strong> → <strong>${esc(d.period.end)}</strong></div>
+      <div class="stat-grid">
+        <div class="stat"><div class="k">Active Days</div><div class="v">${d.journal.days_active} / 7</div></div>
+        <div class="stat"><div class="k">Journal Entries</div><div class="v">${d.journal.user_messages}</div></div>
+        <div class="stat"><div class="k">Todos Done</div><div class="v">${d.tasks.completed_this_week.length}</div></div>
+        <div class="stat"><div class="k">New Memories</div><div class="v">${d.memories.recent_facts.length}</div></div>
+      </div>
+      <div class="setup-box">
+        <strong>Mood Timeline (Keepsake)</strong>
+        ${moodsHtml}
+      </div>
+      <div class="setup-box">
+        <strong>Habit Consistency &amp; Streaks</strong>
+        ${habitsHtml}
+      </div>
+      <div class="setup-box">
+        <strong>New CiteMem Facts This Week</strong>
+        ${factsHtml}
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = `<div class="muted">Error: ${esc(e.message)}</div>`;
+  }
+}
+
+document.getElementById('btn-digest').onclick = () => { loadDigestDrawer(); openDrawer('drawer-digest'); };
+document.getElementById('btn-copy-digest').onclick = async () => {
+  if (!lastDigestMarkdown) return;
+  try {
+    await navigator.clipboard.writeText(lastDigestMarkdown);
+    const btn = document.getElementById('btn-copy-digest');
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = 'Copy Markdown'; }, 1500);
+  } catch (_) {}
+};
+
+async function loadPersonaSelect() {
+  const sel = document.getElementById('persona-select');
+  if (!sel) return;
+  try {
+    const data = await api('/personas');
+    sel.innerHTML = (data.personas || []).map(p => `<option value="${esc(p.id)}" ${p.id === data.active ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  } catch (_) {}
+}
+document.getElementById('persona-select').onchange = async () => {
+  const id = document.getElementById('persona-select').value;
+  try {
+    const res = await api('/personas/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const chosen = (res.personas || []).find(p => p.id === res.active);
+    appendMsg('system-note', `Persona switched to ${(chosen && chosen.name) || id} (active immediately on next turn).`);
+  } catch (e) {
+    appendMsg('system-note', 'Persona error: ' + e.message);
+  }
+};
+
+// --- Free Push-to-Talk Voice Fallback (Web Speech API) ----------------------
+let pttRec = null;
+document.getElementById('btn-ptt').onclick = () => {
+  const btn = document.getElementById('btn-ptt');
+  if (pttRec) { try { pttRec.stop(); } catch (_) {} pttRec = null; btn.textContent = '🗣️'; return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert('Browser speech recognition is not supported in this browser.'); return; }
+  const rec = new SR();
+  rec.lang = navigator.language || 'en-US';
+  pttRec = rec;
+  btn.textContent = '⏹️';
+  rec.onresult = async e => {
+    const transcript = e.results && e.results[0] && e.results[0][0] && e.results[0][0].transcript;
+    if (transcript) {
+      document.getElementById('msg-input').value = transcript;
+      await sendMessage();
+    }
+  };
+  rec.onend = () => { pttRec = null; btn.textContent = '🗣️'; };
+  rec.start();
+};
 
 // --- OpenAI Realtime Voice ("Dots") WebRTC ----------------------------------
 async function startRealtimeVoice() {
@@ -1098,7 +2028,18 @@ async function startRealtimeVoice() {
       headers: { 'Authorization': 'Bearer ' + sess.client_secret, 'Content-Type': 'application/sdp' },
       body: offer.sdp,
     });
-    if (!sdpResp.ok) throw new Error('WebRTC handshake failed (' + sdpResp.status + ')');
+    if (!sdpResp.ok) {
+      let detail = '';
+      try {
+        const raw = await sdpResp.text();
+        const parsed = JSON.parse(raw);
+        detail = (parsed && parsed.error && parsed.error.message) || parsed.message || raw;
+      } catch (_) {}
+      if (sdpResp.status === 429 && !detail) {
+        detail = 'OpenAI rate limit or API billing quota exceeded. Check platform.openai.com billing or try gpt-realtime-mini in Models.';
+      }
+      throw new Error(`WebRTC handshake failed (${sdpResp.status})${detail ? ': ' + detail : ''}`);
+    }
     await realtimePC.setRemoteDescription({ type: 'answer', sdp: await sdpResp.text() });
     statusEl.textContent = `Connected (${sess.voice}) — speak naturally`;
   } catch (e) {
@@ -1125,7 +2066,140 @@ themeSelect.addEventListener('change', () => {
   try { localStorage.setItem('mayakeeps_theme', chosen); } catch (_) {}
 });
 
+// --- OS-Accurate Shortcut Labels, Tools Dropdown & Cmd/Ctrl+K Palette -------
+let hostOsProfile = {
+  os_id: /mac/i.test(navigator.platform || navigator.userAgent || '') ? 'macos' : (/win/i.test(navigator.platform || navigator.userAgent || '') ? 'windows' : 'linux'),
+  hotkey: /mac/i.test(navigator.platform || navigator.userAgent || '') ? 'Cmd+Shift+M' : 'Ctrl+Shift+M',
+};
+
+function updateOsShortcutHints() {
+  const isMac = hostOsProfile.os_id === 'macos';
+  const kbd = document.getElementById('kbd-palette-hint');
+  if (kbd) kbd.textContent = isMac ? '⌘K' : 'Ctrl+K';
+}
+updateOsShortcutHints();
+
+api('/system/commands').then(d => {
+  if (d && d.profile) {
+    hostOsProfile = d.profile;
+    updateOsShortcutHints();
+  }
+}).catch(() => {});
+
+async function refreshHeaderCost() {
+  const el = document.getElementById('header-model');
+  if (!el || !modelState || !modelState.settings || !modelState.settings.configured) return;
+  const s = modelState.settings;
+  try {
+    const u = await api('/usage');
+    const st = u.session.totals || {};
+    const costStr = fmtUsd(st.estimated_cost_usd, st.billing_mode);
+    el.textContent = `${s.chat_provider} · ${s.chat_model} · ${costStr}`;
+  } catch (_) {}
+}
+document.getElementById('header-model').onclick = () => { loadModelsDrawer(); openDrawer('drawer-models'); };
+
+document.getElementById('btn-tools-menu').onclick = e => {
+  e.stopPropagation();
+  document.getElementById('tools-menu').classList.toggle('open');
+};
+document.addEventListener('click', e => {
+  const tm = document.getElementById('tools-menu');
+  if (tm && tm.classList.contains('open') && !e.target.closest('.tools-menu-wrap')) {
+    tm.classList.remove('open');
+  }
+});
+document.querySelectorAll('#tools-menu button').forEach(b => {
+  b.addEventListener('click', () => document.getElementById('tools-menu').classList.remove('open'));
+});
+
+function getPaletteActions() {
+  const osLabel = hostOsProfile.os_id === 'macos' ? 'macOS' : hostOsProfile.os_id === 'windows' ? 'Windows' : 'Linux';
+  return [
+    { label: 'Inspect CiteMem Memory', hint: 'Memory', run: () => { loadMemoryDrawer(); openDrawer('drawer-memory'); } },
+    { label: 'Open Todos, Habits & Reminders', hint: 'Tasks', run: () => { loadTasksDrawer(); openDrawer('drawer-tasks'); } },
+    { label: 'Open Models, Auth & Voice', hint: 'Models', run: () => { loadModelsDrawer(); openDrawer('drawer-models'); } },
+    { label: `OS Command Suggestions (${osLabel})`, hint: 'Commands', run: () => { loadCommandsDrawer(hostOsProfile.os_id); openDrawer('drawer-commands'); } },
+    { label: 'Weekly Reflection Digest & Mood Timeline', hint: 'Digest', run: () => { loadDigestDrawer(); openDrawer('drawer-digest'); } },
+    { label: 'Usage, Estimated Costs & Local ZIP Backup', hint: 'Usage', run: () => { loadUsageDrawer(); openDrawer('drawer-usage'); } },
+    { label: 'Open Keepsake Illustrated Scrapbook', hint: 'Scrapbook', run: () => { window.location.href = '/scrapbook/'; } },
+    { label: 'End Current Session & Sync CiteMem', hint: 'Session', run: () => document.getElementById('btn-end').click() },
+  ];
+}
+
+function openPalette() {
+  const bd = document.getElementById('palette-backdrop');
+  const inp = document.getElementById('palette-input');
+  bd.classList.add('open');
+  inp.value = '';
+  renderPalette('');
+  setTimeout(() => inp.focus(), 20);
+}
+function closePalette() {
+  document.getElementById('palette-backdrop').classList.remove('open');
+}
+
+function renderPalette(q) {
+  const list = document.getElementById('palette-list');
+  const low = q.trim().toLowerCase();
+  const actions = getPaletteActions().filter(a => !low || a.label.toLowerCase().includes(low) || a.hint.toLowerCase().includes(low));
+  const items = [];
+  if (low) {
+    items.push({
+      label: `Search journal, CiteMem & scrapbook for "${q.trim()}"`,
+      hint: 'Enter',
+      run: () => {
+        document.getElementById('search-query').value = q.trim();
+        openDrawer('drawer-search');
+        runSearch();
+      },
+    });
+  }
+  items.push(...actions);
+  list.innerHTML = items.map((a, i) => `
+    <button class="palette-item ${i === 0 ? 'selected' : ''}" data-pal-idx="${i}">
+      <span>${esc(a.label)}</span>
+      <span class="kbd-tag">${esc(a.hint)}</span>
+    </button>
+  `).join('');
+  list.querySelectorAll('[data-pal-idx]').forEach(btn => {
+    btn.onclick = () => {
+      const idx = Number(btn.dataset.palIdx);
+      closePalette();
+      if (items[idx]) items[idx].run();
+    };
+  });
+  list._items = items;
+}
+
+document.getElementById('palette-backdrop').addEventListener('click', e => {
+  if (e.target.id === 'palette-backdrop') closePalette();
+});
+document.getElementById('palette-input').addEventListener('input', e => renderPalette(e.target.value));
+document.getElementById('palette-input').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closePalette(); return; }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const list = document.getElementById('palette-list');
+    if (list._items && list._items[0]) {
+      closePalette();
+      list._items[0].run();
+    }
+  }
+});
+document.getElementById('btn-search').onclick = openPalette;
+document.addEventListener('keydown', e => {
+  const isMod = hostOsProfile.os_id === 'macos' ? e.metaKey : (e.ctrlKey || e.metaKey);
+  if (isMod && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    const bd = document.getElementById('palette-backdrop');
+    if (bd.classList.contains('open')) closePalette();
+    else openPalette();
+  }
+});
+
 initApp();
+loadPersonaSelect();
 </script>
 </body>
 </html>

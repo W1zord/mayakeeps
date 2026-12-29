@@ -30,7 +30,7 @@ ISSUER = "https://auth.openai.com"
 TOKEN_URL = ISSUER + "/api/accounts/oauth/token"
 PLAN_SCOPE = "chatgpt.tokens.use.direct"
 MANAGE_URL = "https://chatgpt.com/#settings/Usage"
-VALID_PROVIDERS = ("chatgpt", "openai", "gemini", "local")
+VALID_PROVIDERS = ("chatgpt", "openai", "gemini", "grok", "local")
 _login = {"state": "idle", "message": ""}
 
 
@@ -86,7 +86,7 @@ def settings() -> dict:
             "extraction_model": MODEL,
             "configured": True,
         }
-    from . import gemini, openai_api
+    from . import gemini, grok, openai_api
 
     if openai_api.has_key():
         return {
@@ -102,6 +102,14 @@ def settings() -> dict:
             "chat_model": gemini.MODEL,
             "extraction_provider": "gemini",
             "extraction_model": gemini.MODEL,
+            "configured": True,
+        }
+    if grok.status()["connected"]:
+        return {
+            "chat_provider": "grok",
+            "chat_model": grok.MODEL,
+            "extraction_provider": "grok",
+            "extraction_model": grok.MODEL,
             "configured": True,
         }
     return {
@@ -199,7 +207,7 @@ def available_models() -> list[dict]:
 
 def save_settings(value: dict) -> None:
     if any(value.get(role + "_provider") not in VALID_PROVIDERS for role in ("chat", "extraction")):
-        raise ChatGPTError("Choose ChatGPT, OpenAI API, Gemini, or Local for each role.")
+        raise ChatGPTError("Choose ChatGPT, OpenAI API, Gemini, Grok, or Local for each role.")
     cg = [value[role + "_model"] for role in ("chat", "extraction") if value[role + "_provider"] == "chatgpt"]
     if cg:
         supported = {m["id"] for m in available_models()}
@@ -219,6 +227,13 @@ def save_settings(value: dict) -> None:
         supported = {m["id"] for m in gemini.available_models()}
         if any(model not in supported for model in gem):
             raise ChatGPTError("A selected Gemini model is not available for your API key.")
+    grk = [value[role + "_model"] for role in ("chat", "extraction") if value[role + "_provider"] == "grok"]
+    if grk:
+        from . import grok
+
+        supported = {m["id"] for m in grok.available_models()}
+        if any(model not in supported for model in grk):
+            raise ChatGPTError("A selected Grok model is not available for your API key.")
     with secret_store.locked(state_dir()):
         _write(
             "models.json",
@@ -227,7 +242,7 @@ def save_settings(value: dict) -> None:
 
 
 def status() -> dict:
-    from . import gemini, openai_api, providers
+    from . import gemini, grok, openai_api, providers
 
     with secret_store.locked(state_dir()):
         account = _read("credentials.bin", protected=True)
@@ -245,6 +260,7 @@ def status() -> dict:
         "embedding": emb,
         "manage_url": MANAGE_URL,
         "gemini": gemini.status(),
+        "grok": grok.status(),
         "openai": openai_api.status(),
     }
 
