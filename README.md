@@ -1,16 +1,17 @@
 <div align="center">
 
-<img src="docs/media/social-preview.png" alt="MayaKeeps — AI Journal, Realtime Voice, and Illustrated Scrapbook powered by CiteMem" width="100%" />
+<img src="docs/media/social-preview.png" alt="MayaKeeps — AI Journal, Realtime Voice, Desktop Widget, and Illustrated Scrapbook powered by CiteMem" width="100%" />
 
 # MayaKeeps
 
-**A local-first AI journaling companion, OpenAI Realtime voice partner, and illustrated keepsake scrapbook — powered by [CiteMem](https://github.com/madaxx01/citemem).**
+**A local-first AI journaling companion, cross-platform floating desktop widget, voice partner, and illustrated keepsake scrapbook — powered by [CiteMem](https://github.com/madaxx01/citemem).**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](pyproject.toml)
 [![Memory Engine](https://img.shields.io/badge/memory-CiteMem%200.2-4fd6be.svg)](https://pypi.org/project/citemem/)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-7aa2f7.svg)](#step-by-step-setup)
 
-[Demo](#live-demo) · [Quickstart](#quickstart-3-steps) · [Desktop Widget](#desktop-widget) · [CiteMem Showcase](#powered-by-citemem) · [Screenshots](#screenshots) · [Configuration](#configuration)
+[Demo](#live-demo) · [Step-by-Step Setup](#step-by-step-setup) · [Feature Tour](#feature-tour) · [Desktop Widget](#1-cross-platform-floating-desktop-widget) · [CiteMem](#4-citemem-memory-inspector--direct-file-upload) · [Configuration](#configuration) · [Security & Tests](#security-privacy--tests)
 
 </div>
 
@@ -30,80 +31,86 @@
 
 Most AI companions either forget everything between sessions or stuff opaque, unverified summaries into a vector database you can't inspect or trust.
 
-**MayaKeeps** is the flagship reference application for **[CiteMem](https://github.com/madaxx01/citemem)** — every memory Maya keeps about you is backed by an **exact verbatim quote**, tracked across **immutable revisions**, and **automatically invalidates derived profiles** the instant you correct or forget something.
-
-### Key Features
-
-- **Zero-Friction OpenAI Setup:** No Ollama, no Docker, no local voice dependencies required. Launch `mayakeeps-web` and click **Continue with ChatGPT** (auto-configures Chat + CiteMem extraction) or paste an **`OPENAI_API_KEY`** (unlocks Chat, Extraction, OpenAI Realtime Voice, Hybrid Embeddings, and Scrapbook Stickers in one step).
-- **Inspectable, Quote-Backed Memory ([CiteMem](https://github.com/madaxx01/citemem)):**
-  - Every fact cites its exact verbatim substring (`“We just moved to Portland last month”`) and source message ID.
-  - **Verify** promotes asserted memories to `verified` through CiteMem's explicit verification policy.
-  - **History** displays the complete revision timeline (`rev 1 → rev 2 → ...`).
-  - **Forget / Refute** records a user correction source and immediately marks dependent Subject Profiles `STALE`.
-  - Runs **zero-config lexical retrieval** out of the box and upgrades automatically to **OpenAI hybrid retrieval** (`text-embedding-3-small`) when `OPENAI_API_KEY` is configured.
-- **OpenAI Realtime Voice ("Dots"):** Natural, interruptible WebRTC voice conversations right in the browser with read-only tool access and automatic CiteMem transcript ingestion.
-- **Cross-Platform Desktop Widget (`mayakeeps-widget`):** Floating always-on-top expressive Maya orb with animated eyes, speech bubbles for replies & due reminders, compact streaming chat + Realtime Voice drawer, menu bar / system tray controls, and a global hotkey (`Cmd+Shift+M` / `Ctrl+Shift+M`) on macOS, Windows, and Linux.
-- **Keepsake Illustrated Scrapbook (`/scrapbook/`):** Turns your daily journal entries into illustrated flipbook spreads with die-cut stickers, polaroids, and exportable PNGs.
-- **Four Built-In Themes:** Switch instantly between **Antigravity**, **Warm**, **Midnight**, and **Paper**.
-- **Everyday Companion Tools:** Approval-gated workspace file & command tools, zero-config web search (DuckDuckGo by default, optional SearXNG), weather (NWS / Open-Meteo), morning news RSS feeds, todos, habits with streaks, reminders, live **Persona Switcher**, **7-Day Weekly Reflection Digest & Mood Timeline**, unified **Journal / Memory / Scrapbook Search**, **Estimated Cost & Weekly Budget Guardrails**, **Best Value Model Presets**, and **One-Click Local ZIP Backup**.
-- **Multi-Provider AI Integration:** Supports **OpenAI** (ChatGPT subscription or `OPENAI_API_KEY`), **Google Gemini** (`GEMINI_API_KEY`), **xAI Grok** (`XAI_API_KEY`), and **local Ollama / OpenAI-compatible servers** — with one-click live connection verification and available model discovery in both the web app and desktop widget.
+**MayaKeeps** is the flagship reference application for **[CiteMem](https://github.com/madaxx01/citemem)** — every memory Maya keeps about you is backed by an **exact verbatim quote**, tracked across **immutable revisions**, and **automatically invalidates derived profiles** the instant you correct or forget something. All fonts and full-color emojis are bundled locally for true offline-first privacy.
 
 ---
 
-## Quickstart (3 Steps)
+## Step-by-Step Setup
 
-Requires **Python 3.11+**.
+### Prerequisites
+- **Python 3.11+** (required for Web UI, CLI, CiteMem, and Keepsake backend)
+- **Node.js 18+** (required for the Electron Desktop Widget and optional Keepsake frontend rebuilds)
 
+### Step 1 — Clone & Install the Python Package
+
+**macOS / Linux:**
 ```bash
-git clone https://github.com/madaxx01/mayakeeps.git
+git clone https://github.com/W1zord/mayakeeps.git
 cd mayakeeps
 
-# 1. Create a virtual environment and install
 uv venv && uv pip install -e .
-# or: python -m venv .venv && pip install -e .
-
-# 2. Start MayaKeeps Web UI
-mayakeeps-web
+# or with standard venv:
+# python3 -m venv .venv && .venv/bin/pip install -e .
 ```
 
-3. Open **http://127.0.0.1:8765** in your browser:
-   - Click **Continue with ChatGPT** to connect your ChatGPT subscription (models auto-configure immediately), **or**
-   - Paste an **`OPENAI_API_KEY`** (or export it in your shell) to unlock Chat, OpenAI Realtime Voice, Hybrid Embeddings, and Scrapbook Stickers in one step.
+**Windows (PowerShell):**
+```powershell
+git clone https://github.com/W1zord/mayakeeps.git
+cd mayakeeps
 
-Prefer the terminal? Run `mayakeeps` for the CLI companion.
+uv venv; uv pip install -e .
+# or with standard venv:
+# py -3 -m venv .venv; .venv\Scripts\pip.exe install -e .
+```
 
----
+### Step 2 — Run the Web App (or CLI)
 
-## Desktop Widget
-
-MayaKeeps includes a cross-platform desktop companion (`desktop/`, powered by Electron + a dedicated `/widget` view) for **macOS, Windows, and Linux**:
-
-- **Expressive Floating Maya Orb:** Always-on-top, frameless transparent orb with blinking/cursor-tracking eyes, status rings (`idle`, `thinking`, `speaking`, `listening`), unread badge, and click-through transparency so it never blocks desktop windows behind it.
-- **Speech Bubbles & Ambient Check-Ins:** Shows Maya's latest reply snippet, due reminder alerts (`/reminders`), optional morning/evening check-in nudges, and today's Keepsake hero sticker thumbnail right in the widget.
-- **Quick-Capture Slash Commands, Clipboard & Drag-and-Drop:** Use `/todo`, `/remind`, `/clip`, `/digest`, `/illustrate`, and `/search` right from the widget composer; click **`📋`** to capture your clipboard, drag-and-drop images/PDFs/files onto the orb or drawer, check off todos & habit streaks in the **`✓`** Tasks tab, and toggle **Free Push-to-Talk Voice (`🗣️`)** or **OpenAI Realtime Voice (`🎙️`)**.
-- **Compact Chat & Model Switcher:** Full streaming `/chat` synced with your main MayaKeeps session, inline tool approval cards, live **`⚡`** model verifier/switcher with estimated session & weekly cost, theme switcher (all 4 themes), and quick links to the full web UI and Keepsake Scrapbook.
-- **Menu Bar / System Tray & Global Hotkey:** Toggle chat from any app with **`Cmd+Shift+M`** (macOS) or **`Ctrl+Shift+M`** (Windows/Linux), or use the tray menu to toggle Voice, show/hide the orb, enable **Launch at Login**, open the Web UI/Scrapbook, or reset window position.
-- **Auto-Backend Management:** Automatically connects to an already-running `mayakeeps-web` instance, or starts one in the background and cleans it up on quit.
-
-### Install & Launch
-
-Requires **Node.js** in addition to the Python virtual environment above:
-
+**macOS / Linux:**
 ```bash
-# 1. Install the Electron desktop shell dependencies (one-time)
-cd desktop && npm install && cd ..
+.venv/bin/mayakeeps-web
+# Or terminal CLI mode:
+.venv/bin/mayakeeps
+```
 
-# 2. Launch the floating desktop widget
-mayakeeps-widget
-# or directly from the venv:
+**Windows (PowerShell):**
+```powershell
+.venv\Scripts\mayakeeps-web.exe
+# Or terminal CLI mode:
+.venv\Scripts\mayakeeps.exe
+```
+
+Open **http://127.0.0.1:8765** in your browser. Keepsake Scrapbook is automatically mounted at **http://127.0.0.1:8765/scrapbook/**.
+
+### Step 3 — Connect an AI Provider (First-Run Setup)
+
+Open **Models** in the top bar (or use the onboarding card on first launch):
+1. **ChatGPT Subscription ($0 API cost):** Click **Continue with ChatGPT** — auto-configures Chat + CiteMem extraction immediately.
+2. **OpenAI API Key:** Paste an `OPENAI_API_KEY` (`sk-...`) to unlock OpenAI models, Realtime Voice ("Dots"), Hybrid Embeddings, and Scrapbook Stickers.
+3. **Google Gemini:** Click **Sign in with Google** (supports Google OAuth 2.0 or existing `gcloud auth application-default login` ADC) or paste a `GEMINI_API_KEY`.
+4. **xAI Grok:** Click **Sign in with xAI** (OAuth 2.0) or paste an `XAI_API_KEY`.
+5. **Local LLMs (Ollama / LM Studio):** Install `pip install -e ".[local-llm]"` and click **Verify & List Models** on the Local card.
+
+Click **Verify & List Models** on any provider to test live connectivity, measure latency, and load available models into the **Chat** and **Extraction** dropdowns — or click a **Best Value** preset to pair a flagship chat model with a fast, low-cost extraction model automatically.
+
+### Step 4 — Install & Launch the Floating Desktop Widget
+
+**macOS / Linux:**
+```bash
+cd desktop && npm install && cd ..
 .venv/bin/mayakeeps-widget
 ```
 
-You can also preview or debug the widget UI directly in any browser at **`http://127.0.0.1:8765/widget`**.
+**Windows (PowerShell):**
+```powershell
+cd desktop; npm install; cd ..
+.venv\Scripts\mayakeeps-widget.exe
+```
 
-### Build Native Desktop Installers
+The desktop widget automatically attaches to an already-running `mayakeeps-web` server (or starts one in the background and cleans it up on quit). You can also preview the widget UI directly in any browser at **http://127.0.0.1:8765/widget**.
 
-To package the desktop widget as a standalone installer (`.dmg` on macOS, `.exe` on Windows, `.AppImage`/`.deb` on Linux):
+### Step 5 — Build Native Desktop Installers (Optional)
+
+Package the desktop widget as a standalone installer (`.dmg`/`.zip` on macOS, `.exe` on Windows, `.AppImage`/`.deb` on Linux):
 
 ```bash
 cd desktop
@@ -111,81 +118,92 @@ npm install
 npm run dist        # builds for your current OS (or dist:mac / dist:win / dist:linux)
 ```
 
-Built installers are written to `desktop/dist/`.
-
-### Widget Controls
-
-| Action | How |
-|---|---|
-| Toggle quick chat drawer | Click the Maya orb or press **`Cmd+Shift+M`** / **`Ctrl+Shift+M`** |
-| Collapse back to orb | Press **`Esc`** or click **`—`** in the drawer header |
-| Move widget anywhere | Drag the floating orb or drawer header (position is saved across restarts) |
-| Start / stop Realtime Voice | Click **`🎙️`** in the drawer or **Toggle Realtime Voice** in the tray/menu bar |
-| Reset position / hide / quit | Click the **MayaKeeps icon** in the macOS menu bar or Windows/Linux system tray |
-
-### Troubleshooting Electron Installation
-
-If `mayakeeps-widget` reports `Electron failed to install correctly`:
-
-1. **npm blocked postinstall scripts (`allowScripts`):** Newer npm versions may skip Electron's `postinstall` binary download. Approve it or run the installer directly:
-   ```bash
-   cd desktop
-   node node_modules/electron/install.js
-   ```
-2. **Incomplete extraction under newer Node.js versions (e.g. Node 26+ on macOS):** If `install.js` finishes without creating `desktop/node_modules/electron/path.txt` or `Electron Framework.framework`, extract the cached Electron zip with the system `unzip` tool:
-   ```bash
-   cd desktop/node_modules/electron
-   rm -rf dist path.txt && mkdir -p dist
-   unzip -q "$(find ~/Library/Caches/electron -name 'electron-v*.zip' | head -n 1)" -d dist
-   printf 'Electron.app/Contents/MacOS/Electron' > path.txt
-   ```
+Installers are written to `desktop/dist/`. GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) also automatically builds and uploads native installer artifacts (`mayakeeps-widget-macos`, `mayakeeps-widget-windows`, `mayakeeps-widget-linux`) on every passing push to `main`.
 
 ---
 
-## Screenshots
+## Feature Tour
+
+### 1. Cross-Platform Floating Desktop Widget
+
+<table>
+  <tr>
+    <td width="46%" valign="top">
+      <img src="docs/media/widget-preview.png" alt="MayaKeeps Floating Desktop Widget with expressive orb, quick chips, and decluttered chat drawer" />
+    </td>
+    <td width="54%" valign="top">
+      <p><strong>Always-on-top companion for macOS, Windows, and Linux:</strong></p>
+      <ul>
+        <li><strong>Expressive Floating Maya Orb:</strong> Frameless, transparent, click-through orb with blinking/cursor-tracking eyes, status rings (<code>idle</code>, <code>thinking</code>, <code>speaking</code>, <code>listening</code>), and speech bubbles for replies, due reminders, and morning/evening check-ins.</li>
+        <li><strong>Decluttered Header &amp; Quick Chips:</strong> 5 primary controls (<code>✓</code> Tasks &amp; Streaks, <code>⚡</code> Models/Persona/Cost, <code>🎙️</code> Voice, <code>⋯</code> More, <code>—</code> Collapse) plus one-click chips (<code>+ Todo</code>, <code>📋 Clip</code>, <code>Digest</code>, OS Commands, <code>Illustrate</code>).</li>
+        <li><strong>Clipboard &amp; Drag-and-Drop:</strong> Click <code>📋</code> (or <code>/clip</code>) to capture clipboard text from any app, or drop PDFs/DOCX/images directly onto the orb or drawer.</li>
+        <li><strong>Tray / Menu Bar &amp; Hotkey:</strong> Summon from anywhere with <strong><code>Cmd+Shift+M</code></strong> (macOS) or <strong><code>Ctrl+Shift+M</code></strong> (Windows/Linux); includes <strong>Launch at Login</strong> and <strong>Reset Widget Position</strong>.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+**Widget Slash Commands:** `/todo <text>` · `/remind <title> | <when>` · `/clip [prompt]` · `/os [macos|windows|linux]` · `/digest` · `/illustrate` · `/search <query>` · `/help`
+
+---
+
+### 2. Multi-Provider Verification, Account Sign-In & Estimated Costs
+
+<p align="center">
+  <img src="docs/media/models-drawer.png" alt="Models, Auth &amp; Voice Drawer with live connection verification, clickable model chips, and active provider dropdowns" width="100%" />
+</p>
+
+- **Live Connection Verification (`POST /models/verify`):** Test **ChatGPT Plan**, **OpenAI API**, **Google Gemini**, **xAI Grok**, and **Local** servers with latency readout and live clickable model chips.
+- **Account Sign-In + API Keys:** Supports ChatGPT OAuth, Google OAuth 2.0 / `gcloud` ADC, and xAI OAuth 2.0 alongside `OPENAI_API_KEY`, `GEMINI_API_KEY`, and `XAI_API_KEY`.
+- **Automatic Rate-Limit Fallback:** If your extraction model hits HTTP `429` / quota limits during CiteMem sync, MayaKeeps automatically retries and falls back to another connected provider so memory extraction never stalls.
+- **Estimated Costs & Weekly Budget Guardrails:** Tracks per-model USD cost (marking subscription plans & local models `$0.00`), shows live session cost in the header pill, and alerts when weekly spend approaches or reaches your configured cap.
+- **Best Value Presets:** One-click presets pair a flagship chat model with a fast, low-cost extraction & Keepsake model.
+
+---
+
+### 3. Decluttered Web App, OS-Aware `⌘K` Command Palette & Themes
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/media/hero-chat.png" alt="MayaKeeps Chat in Antigravity theme" />
-      <br /><sub><strong>Chat &amp; Streaming</strong> (Antigravity theme)</sub>
+      <img src="docs/media/palette-preview.png" alt="OS-aware Cmd+K / Ctrl+K Command Palette in MayaKeeps" />
+      <br /><sub><strong>Command Palette (<code>⌘K</code> macOS / <code>Ctrl+K</code> Windows &amp; Linux)</strong> — instant jump to tools, OS commands &amp; full search</sub>
     </td>
     <td width="50%">
-      <img src="docs/media/citemem-inspector.png" alt="CiteMem Memory Inspector" />
-      <br /><sub><strong>CiteMem Memory Inspector</strong> — verbatim quotes, profiles &amp; revisions</sub>
+      <img src="docs/media/hero-chat.png" alt="MayaKeeps Chat in Antigravity theme" />
+      <br /><sub><strong>Chat &amp; Streaming</strong> (Antigravity theme + styled code blocks with Copy)</sub>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <img src="docs/media/theme-paper.png" alt="MayaKeeps Paper light theme" />
-      <br /><sub><strong>Paper Theme</strong> (plus Warm, Midnight &amp; Antigravity)</sub>
+      <br /><sub><strong>Four Built-In Themes</strong> — Antigravity, Warm, Midnight &amp; Paper</sub>
     </td>
     <td width="50%">
       <img src="docs/media/scrapbook.png" alt="Keepsake Illustrated Scrapbook" />
-      <br /><sub><strong>Keepsake Scrapbook</strong> — daily illustrated spreads &amp; stickers</sub>
+      <br /><sub><strong>Keepsake Scrapbook</strong> — daily illustrated spreads, die-cut stickers &amp; PNG export</sub>
     </td>
   </tr>
 </table>
 
-<p align="center">
-  <img src="docs/media/sticker-calendar.png" alt="Keepsake Sticker Calendar — a full month of illustrated daily journal stickers" width="100%" />
-  <br /><sub><strong>Keepsake Sticker Calendar</strong> — watch a whole month of journal entries come alive as daily illustrated stickers</sub>
-</p>
-
-<p align="center">
-  <img src="docs/media/sticker-drawer.png" alt="Keepsake Sticker &amp; Snapshot Drawer — reusable library of AI-illustrated die-cut gouache stickers" width="100%" />
-  <br /><sub><strong>Keepsake Sticker Drawer</strong> — every journal entry builds your reusable hand-illustrated die-cut sticker collection</sub>
-</p>
+- **Decluttered Header:** Keeps **Persona Switcher**, **Search (`⌘K`/`Ctrl+K`)**, **Memory**, **Tasks**, **Scrapbook**, **Models**, and a live **Model + Cost pill** visible, grouping **Weekly Digest**, **OS Commands**, **Usage & Backup**, **Theme**, and **End Session** under **Tools ▾**.
+- **Two Voice Modes:** **OpenAI Realtime Voice ("Dots")** over WebRTC with read-only tools + **$0 Free Push-to-Talk Voice (`🗣️`)** via Web Speech API that works with any provider.
+- **OS-Aware Command Suggestions:** Automatically detects macOS (`zsh`), Windows (`PowerShell`), or Linux (`bash`), tailors Maya's system prompt to your OS, and provides categorized OS commands with **Copy** and **Ask Maya** actions.
+- **Daily Companion Workflows:** Live Persona Switcher (`maya`, `coach`, `thinking-partner`, `journal-minimal`), Habit Streaks (`🔥 Nd`), 7-Day **Weekly Reflection Digest & Mood Timeline**, unified **Journal / CiteMem / Scrapbook Search**, and **One-Click Local ZIP Backup** (Markdown journals + CiteMem JSON + tasks + Keepsake metadata).
 
 ---
 
-## Powered by CiteMem
+### 4. CiteMem Memory Inspector & Direct File Upload
 
-MayaKeeps cleanly separates application state (`mayakeeps.db`) from long-term memory (`mayakeeps_memory.db`, managed entirely by **[CiteMem](https://github.com/madaxx01/citemem)**):
+<p align="center">
+  <img src="docs/media/memory-drawer.png" alt="CiteMem Memory Inspector with Upload Files Directly to Memory dropzone, Subject Profiles, and quote-backed memories" width="100%" />
+</p>
+
+MayaKeeps separates application state (`mayakeeps.db`) from long-term memory (`mayakeeps_memory.db`, managed by **[CiteMem](https://github.com/madaxx01/citemem)**):
 
 ```mermaid
 flowchart LR
-    U[Chat / Voice Turn] --> DB[(mayakeeps.db<br/>sessions, tasks, attachments)]
+    U[Chat / Voice / Uploaded Docs] --> DB[(mayakeeps.db<br/>sessions, tasks, attachments)]
     U --> CM[CiteMem Store<br/>mayakeeps_memory.db]
     CM --> EX[Incremental Extractor<br/>verbatim quote check]
     EX --> REV[Versioned Revisions<br/>asserted / verified / refuted]
@@ -196,19 +214,44 @@ flowchart LR
     DB --> SB[Keepsake Scrapbook<br/>/scrapbook/]
 ```
 
-### Try the CiteMem Workflow Yourself
-1. Chat a couple turns in MayaKeeps (mention your city, a project, or a favorite routine).
-2. Click **Memory → Process Pending Now**.
-3. Expand **History**, click **Verify** to run CiteMem's verification policy, or click **Forget / Refute** to watch the **Subject Profile** flip immediately from `FRESH` to `STALE`.
+- **Direct File Upload to Memory (`POST /memory/upload`):** Drop or select **PDF, DOCX, TXT, MD, CSV, or JSON** files directly in the Memory tab — MayaKeeps parses them in a memory-bounded subprocess, chunks them cleanly, ingests quote-backed sources into CiteMem, and syncs automatically.
+- **Verify, Inspect History & Refute:** Click **Verify** to promote asserted facts, **History** to inspect `rev 1 → rev 2 → ...`, or **Forget / Refute** to record a correction and immediately mark dependent Subject Profiles `STALE`.
 
 ---
 
-## Customizing Maya's Persona
+### 5. Keepsake Illustrated Scrapbook (`/scrapbook/`)
 
-Edit [`persona/maya.md`](persona/maya.md) directly, or point `MAYAKEEPS_PERSONA_PATH` at one of the included templates in [`persona/examples/`](persona/examples/):
-- [`persona/examples/coach.md`](persona/examples/coach.md) — grounded accountability & habits coach
-- [`persona/examples/thinking-partner.md`](persona/examples/thinking-partner.md) — direct intellectual sparring partner
-- [`persona/examples/journal-minimal.md`](persona/examples/journal-minimal.md) — quiet, short-reply evening journal
+<p align="center">
+  <img src="docs/media/sticker-calendar.png" alt="Keepsake Sticker Calendar — a full month of illustrated daily journal stickers" width="100%" />
+  <br /><sub><strong>Keepsake Sticker Calendar</strong> — watch a whole month of journal entries come alive as daily illustrated stickers</sub>
+</p>
+
+<p align="center">
+  <img src="docs/media/sticker-drawer.png" alt="Keepsake Sticker &amp; Snapshot Drawer — reusable library of AI-illustrated die-cut gouache stickers" width="100%" />
+  <br /><sub><strong>Keepsake Sticker Drawer</strong> — reusable hand-illustrated die-cut sticker collection</sub>
+</p>
+
+- **Context-Filtered Multi-Provider Support:** Supports **OpenAI**, **Google Gemini**, **xAI Grok**, and **ChatGPT Plan** (both API keys and account sign-ins) with live connection verification and strict role separation — text-only models for **Journal Reading & Mood Analysis**, and image-generation models only (`gpt-image-1-mini`, `gpt-image-1`, `gemini-nano-banana-*`, `grok-2-image`, `chatgpt-image`) for **Sticker Illustration**.
+- **Built-In Spend Summary:** Displays estimated per-day / per-sticker costs and Today / All-Time spend right inside Keepsake's **AI Providers & Models** modal.
+
+---
+
+## Troubleshooting Desktop Widget (Electron)
+
+If `mayakeeps-widget` reports `Electron failed to install correctly`:
+
+1. **npm blocked postinstall scripts (`allowScripts`):** Newer npm versions may skip Electron's `postinstall` binary download. Run the installer directly:
+   ```bash
+   cd desktop
+   node node_modules/electron/install.js
+   ```
+2. **Incomplete extraction under newer Node.js versions (e.g. Node 26+ on macOS):** If `install.js` finishes without creating `desktop/node_modules/electron/path.txt` or `Electron Framework.framework`, extract the cached Electron zip with `unzip`:
+   ```bash
+   cd desktop/node_modules/electron
+   rm -rf dist path.txt && mkdir -p dist
+   unzip -q "$(find ~/Library/Caches/electron -name 'electron-v*.zip' | head -n 1)" -d dist
+   printf 'Electron.app/Contents/MacOS/Electron' > path.txt
+   ```
 
 ---
 
@@ -220,7 +263,7 @@ All environment variables are optional (see [`.env.example`](.env.example)):
 |---|---|---|
 | `OPENAI_API_KEY` | *(optional)* | Enables OpenAI API chat, Realtime Voice ("Dots"), Scrapbook stickers, and hybrid embeddings |
 | `GEMINI_API_KEY` | *(optional)* | Enables Google Gemini provider and Gemini scrapbook illustration |
-| `XAI_API_KEY` | *(optional)* | Enables xAI Grok models (`grok-4`, `grok-3`, etc.) via `https://api.x.ai/v1` |
+| `XAI_API_KEY` | *(optional)* | Enables xAI Grok models (`grok-4`, `grok-3`, `grok-2-image`) via `https://api.x.ai/v1` |
 | `MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID` | *(optional)* | Google Cloud OAuth 2.0 Desktop Client ID for **Sign in with Google** (or use `gcloud auth application-default login` ADC) |
 | `MAYAKEEPS_XAI_OAUTH_CLIENT_ID` | *(optional)* | xAI-issued OAuth 2.0 Client ID for **Sign in with xAI** (optional `MAYAKEEPS_XAI_OAUTH_ISSUER`, default `https://accounts.x.ai`) |
 | `MAYAKEEPS_HOME_LOCATION` | *(unset)* | Default city for `weather_today` (e.g. `"Portland, Oregon"`) |
@@ -229,7 +272,7 @@ All environment variables are optional (see [`.env.example`](.env.example)):
 | `MAYAKEEPS_SEARXNG_URL` | *(unset)* | Optional self-hosted SearXNG URL (overrides zero-config DuckDuckGo search) |
 | `MAYAKEEPS_EMBEDDING_PROVIDER` | `auto` | `auto` (OpenAI if key set, else lexical), `openai`, `ollama`, or `lexical` |
 | `MAYAKEEPS_DATA_DIR` | project root | Directory for `mayakeeps.db`, `mayakeeps_memory.db`, and `scrapbook_data/` |
-| `MAYAKEEPS_PERSONA_PATH` | `persona/maya.md` | Path to custom persona markdown |
+| `MAYAKEEPS_PERSONA_PATH` | `persona/maya.md` | Path to custom persona markdown (switchable live in the UI) |
 | `MAYAKEEPS_WIDGET_HOTKEY` | `CommandOrControl+Shift+M` | Global keyboard shortcut to toggle the desktop widget chat drawer |
 | `MAYAKEEPS_WIDGET_URL` | `http://127.0.0.1:8765` | Base URL the desktop widget connects to (overrides `MAYAKEEPS_HOST` / `MAYAKEEPS_PORT`) |
 
@@ -245,10 +288,10 @@ Select **Local** in the **Models** drawer (optionally set `OLLAMA_HOST` or `MAYA
 
 ## Security, Privacy & Tests
 
-- **Local-first storage:** All journals, memories, and scrapbook data live locally on your machine.
-- **Credential security:** UI-saved tokens/keys use Windows DPAPI on Windows and `0o600` per-user files on macOS/Linux.
-- **Fail-closed networking & tool approvals:** Loopback-only unless `MAYAKEEPS_WEB_TOKEN` is set; file writes and shell commands always require explicit UI approval. See [SECURITY.md](SECURITY.md).
-- **Run tests:**
+- **Local-first & offline typography:** All journals, CiteMem memories, Keepsake data, UI fonts (`Spectral`, `Instrument Sans`, `Caveat`, `Fraunces`, `Lora`, `Plus Jakarta Sans`), and full-color emojis (`Noto Color Emoji`) are bundled and served locally — zero external font requests.
+- **Hardened networking & Electron shell:** Loopback-only binding unless `MAYAKEEPS_WEB_TOKEN` is set; loopback-only Keepsake CORS; baseline HTTP security headers (`nosniff`, `SAMEORIGIN`, `no-referrer`); GZip compression; Electron `sandbox: true`, `contextIsolation: true`, `will-navigate` lock, and origin-scoped microphone permissions. See [SECURITY.md](SECURITY.md).
+- **Credential security:** UI-saved tokens/keys use Windows DPAPI on Windows and `0o600` per-user files on macOS/Linux, and are never exported in ZIP backups.
+- **Run tests (47 tests covering CiteMem, Web API, Keepsake, Cross-Platform OS checks, Security & Memory Leaks):**
   ```bash
   pip install -e ".[dev]"
   pytest -v
