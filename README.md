@@ -150,7 +150,7 @@ Installers are written to `desktop/dist/`. GitHub Actions CI ([.github/workflows
 ### 2. Multi-Provider Verification, Account Sign-In & Estimated Costs
 
 <p align="center">
-  <img src="docs/media/models-drawer.png" alt="Models, Auth &amp; Voice Drawer with live connection verification, clickable model chips, and active provider dropdowns" width="100%" />
+  <img src="docs/media/models-drawer.png" alt="Models, Auth &amp; Voice Drawer showing ChatGPT Plan, OpenAI API Key, Active Providers &amp; Models, and Best Value presets" width="100%" />
 </p>
 
 - **Live Connection Verification (`POST /models/verify`):** Test **ChatGPT Plan**, **OpenAI API**, **Google Gemini**, **xAI Grok**, and **Local** servers with latency readout and live clickable model chips.
@@ -217,6 +217,11 @@ flowchart LR
 - **Direct File Upload to Memory (`POST /memory/upload`):** Drop or select **PDF, DOCX, TXT, MD, CSV, or JSON** files directly in the Memory tab — MayaKeeps parses them in a memory-bounded subprocess, chunks them cleanly, ingests quote-backed sources into CiteMem, and syncs automatically.
 - **Verify, Inspect History & Refute:** Click **Verify** to promote asserted facts, **History** to inspect `rev 1 → rev 2 → ...`, or **Forget / Refute** to record a correction and immediately mark dependent Subject Profiles `STALE`.
 
+#### Try the CiteMem Workflow Yourself
+1. Chat a couple turns in MayaKeeps (mention your city, a project, or a favorite routine) — or drop a `.txt`/`.md`/`.pdf` note into the Memory tab.
+2. Click **Memory → Process Pending Now**.
+3. Expand **History**, click **Verify** to run CiteMem's verification policy, or click **Forget / Refute** to watch the **Subject Profile** flip immediately from `FRESH` to `STALE`.
+
 ---
 
 ### 5. Keepsake Illustrated Scrapbook (`/scrapbook/`)
@@ -233,6 +238,15 @@ flowchart LR
 
 - **Context-Filtered Multi-Provider Support:** Supports **OpenAI**, **Google Gemini**, **xAI Grok**, and **ChatGPT Plan** (both API keys and account sign-ins) with live connection verification and strict role separation — text-only models for **Journal Reading & Mood Analysis**, and image-generation models only (`gpt-image-1-mini`, `gpt-image-1`, `gemini-nano-banana-*`, `grok-2-image`, `chatgpt-image`) for **Sticker Illustration**.
 - **Built-In Spend Summary:** Displays estimated per-day / per-sticker costs and Today / All-Time spend right inside Keepsake's **AI Providers & Models** modal.
+
+---
+
+## Customizing Maya's Persona
+
+Switch personas live from the top bar in the Web App or the `⚡` panel in the Desktop Widget — no restart required. You can also edit [`persona/maya.md`](persona/maya.md) directly or point `MAYAKEEPS_PERSONA_PATH` at one of the included templates in [`persona/examples/`](persona/examples/):
+- [`persona/examples/coach.md`](persona/examples/coach.md) — grounded accountability & habits coach
+- [`persona/examples/thinking-partner.md`](persona/examples/thinking-partner.md) — direct intellectual sparring partner
+- [`persona/examples/journal-minimal.md`](persona/examples/journal-minimal.md) — quiet, short-reply evening journal
 
 ---
 
