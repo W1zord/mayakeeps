@@ -103,7 +103,7 @@ export const api = {
     }),
 
   loginProvider: (provider: "gemini" | "grok" | "copilot" | "chatgpt") =>
-    req<{ url?: string; user_code?: string; connected?: boolean; source?: string }>(`/api/providers/${provider}/login`, {
+    req<{ url?: string; user_code?: string; connected?: boolean; pending?: boolean; needs_oauth_config?: boolean; message?: string; source?: string }>(`/api/providers/${provider}/login`, {
       method: "POST",
     }),
 

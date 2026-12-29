@@ -1207,9 +1207,18 @@ async function loadModelsDrawer() {
         </div>
         <div class="muted">${st.gemini.connected ? 'Connected — click Verify to test connection and list available Gemini models.' : 'Sign in with a Google Account (OAuth / gcloud ADC) or paste a Gemini API key from Google AI Studio.'}</div>
         <div class="row">
-          <button class="small primary" id="m-gem-login">${st.gemini.auth_mode === 'oauth' ? 'Reconnect Google' : (st.gemini.adc_available && !st.gemini.oauth_configured ? 'Connect Google (ADC)' : 'Sign in with Google')}</button>
+          <button class="small primary" id="m-gem-login">${st.gemini.oauth_connected ? 'Reconnect Google' : (st.gemini.adc_available && !st.gemini.oauth_configured ? 'Connect Google (ADC)' : 'Sign in with Google')}</button>
+          <button class="small" id="m-gem-oauth-toggle">OAuth Setup</button>
           ${st.gemini.connected ? '<button class="small" data-verify-prov="gemini">Verify &amp; List Models</button>' : ''}
           ${st.gemini.connected && st.gemini.source !== 'env' ? '<button class="small danger" id="m-gem-disc">Disconnect</button>' : ''}
+        </div>
+        <div id="m-gem-oauth-box" style="display:none;margin-top:6px;padding:8px;border:1px solid var(--rule);border-radius:8px">
+          <div class="muted" style="font-size:12px;margin-bottom:6px">One-time setup: create a Desktop OAuth Client ID in <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console</a> (or get a key in <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>). Once saved, <strong>Sign in with Google</strong> opens the Google sign-in portal directly.</div>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <input id="m-gem-cid" placeholder="Google OAuth Client ID (...apps.googleusercontent.com)" style="flex:1;min-width:180px" />
+            <input type="password" id="m-gem-csec" placeholder="Client Secret (optional)" style="width:150px" />
+            <button class="small primary" id="m-gem-oauth-save">Save &amp; Sign In</button>
+          </div>
         </div>
         <div class="row">
           <input type="password" id="m-gem-key" placeholder="AIza... (optional API key)" style="flex:1" />
@@ -1226,9 +1235,19 @@ async function loadModelsDrawer() {
         </div>
         <div class="muted">${st.grok && st.grok.connected ? 'Connected — click Verify to test connection and list available Grok models.' : 'Sign in with an xAI account (OAuth) or paste an XAI_API_KEY from console.x.ai.'}</div>
         <div class="row">
-          <button class="small primary" id="m-grok-login">${st.grok && st.grok.auth_mode === 'oauth' ? 'Reconnect xAI' : 'Sign in with xAI'}</button>
+          <button class="small primary" id="m-grok-login">${st.grok && st.grok.oauth_connected ? 'Reconnect xAI' : 'Sign in with xAI'}</button>
+          <button class="small" id="m-grok-oauth-toggle">OAuth Setup</button>
           ${st.grok && st.grok.connected ? '<button class="small" data-verify-prov="grok">Verify &amp; List Models</button>' : ''}
           ${st.grok && st.grok.connected && st.grok.source !== 'env' ? '<button class="small danger" id="m-grok-disc">Disconnect</button>' : ''}
+        </div>
+        <div id="m-grok-oauth-box" style="display:none;margin-top:6px;padding:8px;border:1px solid var(--rule);border-radius:8px">
+          <div class="muted" style="font-size:12px;margin-bottom:6px">One-time setup: enter your xAI OAuth Client ID (or create an API key in <a href="https://console.x.ai/" target="_blank" rel="noopener">xAI Console</a>). Once saved, <strong>Sign in with xAI</strong> opens the xAI sign-in portal directly.</div>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <input id="m-grok-cid" placeholder="xAI OAuth Client ID" style="flex:1;min-width:160px" />
+            <input type="password" id="m-grok-csec" placeholder="Client Secret (optional)" style="width:140px" />
+            <input id="m-grok-iss" placeholder="https://accounts.x.ai" style="width:160px" />
+            <button class="small primary" id="m-grok-oauth-save">Save &amp; Sign In</button>
+          </div>
         </div>
         <div class="row">
           <input type="password" id="m-grok-key" placeholder="xai-... (optional API key)" style="flex:1" />
@@ -1288,6 +1307,7 @@ async function loadModelsDrawer() {
           <button class="small" id="mcp-copy-token" style="display:none">Copy Token</button>
           <button class="small" id="mcp-rotate-token" style="display:none">Rotate Token</button>
           <button class="small" id="mcp-copy-claude">Copy Claude/Cursor JSON</button>
+          <button class="small" id="mcp-copy-agy">Copy Antigravity JSON</button>
           <button class="small" id="mcp-copy-vscode">Copy VS Code JSON</button>
           <button class="small" id="mcp-copy-cli">Copy Claude Code CLI</button>
         </div>
@@ -1441,7 +1461,7 @@ async function loadModelsDrawer() {
         try {
           const cur = await api('/models/status');
           const info = cur[provKey] || {};
-          if (info.connected && info.auth_mode === 'oauth') {
+          if (info.oauth_connected || (info.connected && info.auth_mode === 'oauth')) {
             clearInterval(timer);
             delete _activeLoginTimers[provKey];
             delete modelCatalogCache[provKey];
@@ -1457,7 +1477,12 @@ async function loadModelsDrawer() {
       _activeLoginTimers[provKey] = timer;
     }
 
-    document.getElementById('m-gem-login').onclick = async () => {
+    const gemOauthBox = document.getElementById('m-gem-oauth-box');
+    document.getElementById('m-gem-oauth-toggle').onclick = () => {
+      gemOauthBox.style.display = gemOauthBox.style.display === 'none' ? '' : 'none';
+    };
+
+    const startGeminiLogin = async () => {
       const msg = document.getElementById('m-gem-msg');
       msg.textContent = 'Starting Google sign-in...';
       try {
@@ -1468,11 +1493,35 @@ async function loadModelsDrawer() {
           loadModelsDrawer();
           return;
         }
+        if (r.needs_oauth_config) {
+          gemOauthBox.style.display = '';
+          msg.textContent = r.message || 'Enter your Google OAuth Client ID below to sign in.';
+          return;
+        }
+        if (r.pending) {
+          msg.textContent = 'Complete Google sign-in in your browser (gcloud)...';
+          pollProviderLogin('gemini', msg);
+          return;
+        }
         if (r.url) {
           window.open(r.url, '_blank');
           msg.textContent = 'Complete Google sign-in in your browser...';
           pollProviderLogin('gemini', msg);
         }
+      } catch (e) { msg.textContent = e.message; }
+    };
+    document.getElementById('m-gem-login').onclick = startGeminiLogin;
+    document.getElementById('m-gem-oauth-save').onclick = async () => {
+      const msg = document.getElementById('m-gem-msg');
+      try {
+        await api('/models/gemini/oauth-config', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            client_id: document.getElementById('m-gem-cid').value,
+            client_secret: document.getElementById('m-gem-csec').value,
+          }),
+        });
+        await startGeminiLogin();
       } catch (e) { msg.textContent = e.message; }
     };
 
@@ -1489,16 +1538,41 @@ async function loadModelsDrawer() {
     const gemDisc = document.getElementById('m-gem-disc');
     if (gemDisc) gemDisc.onclick = async () => { delete modelCatalogCache.gemini; await api('/models/gemini/disconnect', { method: 'POST' }); await initApp(); loadModelsDrawer(); };
 
-    document.getElementById('m-grok-login').onclick = async () => {
+    const grokOauthBox = document.getElementById('m-grok-oauth-box');
+    document.getElementById('m-grok-oauth-toggle').onclick = () => {
+      grokOauthBox.style.display = grokOauthBox.style.display === 'none' ? '' : 'none';
+    };
+
+    const startGrokLogin = async () => {
       const msg = document.getElementById('m-grok-msg');
       msg.textContent = 'Starting xAI sign-in...';
       try {
         const r = await api('/models/grok/login', { method: 'POST' });
+        if (r.needs_oauth_config) {
+          grokOauthBox.style.display = '';
+          msg.textContent = r.message || 'Enter your xAI OAuth Client ID below to sign in.';
+          return;
+        }
         if (r.url) {
           window.open(r.url, '_blank');
           msg.textContent = 'Complete xAI sign-in in your browser...';
           pollProviderLogin('grok', msg);
         }
+      } catch (e) { msg.textContent = e.message; }
+    };
+    document.getElementById('m-grok-login').onclick = startGrokLogin;
+    document.getElementById('m-grok-oauth-save').onclick = async () => {
+      const msg = document.getElementById('m-grok-msg');
+      try {
+        await api('/models/grok/oauth-config', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            client_id: document.getElementById('m-grok-cid').value,
+            client_secret: document.getElementById('m-grok-csec').value,
+            issuer: document.getElementById('m-grok-iss').value,
+          }),
+        });
+        await startGrokLogin();
       } catch (e) { msg.textContent = e.message; }
     };
 
@@ -1591,6 +1665,7 @@ async function loadModelsDrawer() {
           loadMcpPanel();
         };
         document.getElementById('mcp-copy-claude').onclick = () => copySnippet(ms.snippets.claude_desktop_and_cursor, 'Claude Desktop / Cursor');
+        document.getElementById('mcp-copy-agy').onclick = () => copySnippet(ms.snippets.antigravity, 'Google Antigravity');
         document.getElementById('mcp-copy-vscode').onclick = () => copySnippet(ms.snippets.vscode_copilot, 'VS Code / Copilot');
         document.getElementById('mcp-copy-cli').onclick = () => copySnippet(ms.snippets.claude_code_cli, 'Claude Code CLI');
 

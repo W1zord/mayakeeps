@@ -374,18 +374,19 @@ def test_usage_estimated_costs_and_oauth_login_endpoints(client, monkeypatch):
     assert "estimated_cost_usd" in u["session"]["totals"]
     assert "estimated_cost_usd" in u["week"]["totals"]
 
-    # OAuth endpoints return helpful error when client ID is not configured
+    # OAuth endpoints prompt for inline in-app setup when client ID is not configured
     monkeypatch.delenv("MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID", raising=False)
     monkeypatch.delenv("MAYAKEEPS_XAI_OAUTH_CLIENT_ID", raising=False)
     monkeypatch.setattr(web.gemini, "_adc_path", lambda: None)
+    monkeypatch.setattr(web.gemini, "_gcloud_bin", lambda: None)
 
-    g_err = client.post("/models/gemini/login")
-    assert g_err.status_code == 400
-    assert "MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID" in g_err.json()["error"]
+    g_res = client.post("/models/gemini/login")
+    assert g_res.status_code == 200
+    assert g_res.json().get("needs_oauth_config") is True
 
-    x_err = client.post("/models/grok/login")
-    assert x_err.status_code == 400
-    assert "MAYAKEEPS_XAI_OAUTH_CLIENT_ID" in x_err.json()["error"]
+    x_res = client.post("/models/grok/login")
+    assert x_res.status_code == 200
+    assert x_res.json().get("needs_oauth_config") is True
 
 
 def test_scrapbook_providers_verify_and_context_filtered_models(client, monkeypatch):
@@ -431,8 +432,9 @@ def test_scrapbook_providers_verify_and_context_filtered_models(client, monkeypa
     monkeypatch.delenv("MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID", raising=False)
     monkeypatch.delenv("MAYAKEEPS_XAI_OAUTH_CLIENT_ID", raising=False)
     monkeypatch.setattr(web.gemini, "_adc_path", lambda: None)
-    assert client.post("/scrapbook/api/providers/gemini/login").status_code == 400
-    assert client.post("/scrapbook/api/providers/grok/login").status_code == 400
+    monkeypatch.setattr(web.gemini, "_gcloud_bin", lambda: None)
+    assert client.post("/scrapbook/api/providers/gemini/login").json().get("needs_oauth_config") is True
+    assert client.post("/scrapbook/api/providers/grok/login").json().get("needs_oauth_config") is True
 
 
 def test_preferences_presets_search_backup_and_ambient(client, monkeypatch):

@@ -64,3 +64,38 @@ def test_oauth_helpers_do_not_silently_use_api_keys(tmp_path, monkeypatch):
         gemini.oauth_headers()
     with pytest.raises(grok.GrokError):
         grok.oauth_token()
+
+
+def test_in_app_oauth_config_for_gemini_and_grok(tmp_path, monkeypatch):
+    from mayakeeps import config, web
+
+    monkeypatch.setenv("MAYAKEEPS_GEMINI_DIR", str(tmp_path / "gemini"))
+    monkeypatch.setenv("MAYAKEEPS_GROK_DIR", str(tmp_path / "grok"))
+    monkeypatch.delenv("MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID", raising=False)
+    monkeypatch.delenv("MAYAKEEPS_XAI_OAUTH_CLIENT_ID", raising=False)
+    monkeypatch.setattr(gemini, "_adc_path", lambda: None)
+    monkeypatch.setattr(gemini, "_gcloud_bin", lambda: None)
+    monkeypatch.setattr(config, "WEB_AUTH_TOKEN", "")
+
+    client = TestClient(web.app)
+
+    # Without OAuth config, login prompts for inline in-app setup instead of crashing
+    r_gem = client.post("/models/gemini/login").json()
+    assert r_gem["needs_oauth_config"] is True
+    r_grok = client.post("/models/grok/login").json()
+    assert r_grok["needs_oauth_config"] is True
+
+    # Saving encrypted OAuth config via in-app endpoints enables oauth_configured
+    s_gem = client.post(
+        "/models/gemini/oauth-config",
+        json={"client_id": "test-google-cid.apps.googleusercontent.com", "client_secret": "sec"},
+    )
+    assert s_gem.status_code == 200
+    assert s_gem.json()["oauth_configured"] is True
+
+    s_grok = client.post(
+        "/models/grok/oauth-config",
+        json={"client_id": "test-xai-cid", "issuer": "https://accounts.x.ai"},
+    )
+    assert s_grok.status_code == 200
+    assert s_grok.json()["oauth_configured"] is True

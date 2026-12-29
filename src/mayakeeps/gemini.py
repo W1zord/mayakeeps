@@ -10,6 +10,8 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
+import subprocess
 import threading
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -85,7 +87,40 @@ def api_key() -> str:
 def _oauth_client_config() -> tuple[str, str]:
     cid = (os.environ.get("MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID") or "").strip()
     csec = (os.environ.get("MAYAKEEPS_GOOGLE_OAUTH_CLIENT_SECRET") or "").strip()
-    return cid, csec
+    if cid:
+        return cid, csec
+    root = state_dir()
+    try:
+        if (root / "oauth_client.bin").exists():
+            with secret_store.locked(root):
+                saved = secret_store.read_json(root, "oauth_client.bin", protected=True)
+            scid = (saved.get("client_id") or "").strip()
+            scsec = (saved.get("client_secret") or "").strip()
+            if scid:
+                return scid, scsec
+    except (secret_store.SecretStoreError, OSError):
+        pass
+    return "", ""
+
+
+def save_oauth_config(client_id: str, client_secret: str = "") -> dict:
+    cid = (client_id or "").strip()
+    csec = (client_secret or "").strip()
+    if not cid:
+        raise GeminiError("Enter a Google OAuth Client ID.")
+    root = state_dir()
+    with secret_store.locked(root):
+        secret_store.write_json(
+            root,
+            "oauth_client.bin",
+            {"client_id": cid, "client_secret": csec},
+            protected=True,
+        )
+    return status()
+
+
+def _gcloud_bin() -> str | None:
+    return shutil.which("gcloud")
 
 
 def _adc_path() -> Path | None:
@@ -102,6 +137,18 @@ def _adc_path() -> Path | None:
                     return p
         except Exception:
             continue
+    return None
+
+
+def _gemini_cli_creds_path() -> Path | None:
+    p = Path.home() / ".gemini" / "oauth_creds.json"
+    try:
+        if p.is_file():
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if data.get("access_token") or data.get("refresh_token"):
+                return p
+    except Exception:
+        pass
     return None
 
 
@@ -197,6 +244,7 @@ def _auth_headers() -> dict:
 def status() -> dict:
     cid, _ = _oauth_client_config()
     adc_avail = _adc_path() is not None
+    gcloud_avail = _gcloud_bin() is not None
     oauth = _read_oauth()
     oauth_connected = bool(oauth)
     oauth_email = oauth.get("email", "") if oauth else ""
@@ -212,6 +260,7 @@ def status() -> dict:
             "oauth_email": oauth_email,
             "oauth_configured": bool(cid),
             "adc_available": adc_avail,
+            "gcloud_available": gcloud_avail,
             "login": dict(_login),
             "default_model": MODEL,
             "manage_url": MANAGE_URL,
@@ -237,6 +286,7 @@ def status() -> dict:
             "oauth_email": oauth_email,
             "oauth_configured": bool(cid),
             "adc_available": adc_avail,
+            "gcloud_available": gcloud_avail,
             "login": dict(_login),
             "default_model": MODEL,
             "manage_url": MANAGE_URL,
@@ -252,6 +302,7 @@ def status() -> dict:
             "email": oauth.get("email", ""),
             "oauth_configured": bool(cid),
             "adc_available": adc_avail,
+            "gcloud_available": gcloud_avail,
             "login": dict(_login),
             "default_model": MODEL,
             "manage_url": MANAGE_URL,
@@ -262,8 +313,11 @@ def status() -> dict:
         "auth_mode": "",
         "env_var": "",
         "email": "",
+        "oauth_connected": False,
+        "oauth_email": "",
         "oauth_configured": bool(cid),
         "adc_available": adc_avail,
+        "gcloud_available": gcloud_avail,
         "login": dict(_login),
         "default_model": MODEL,
         "manage_url": MANAGE_URL,
@@ -281,6 +335,29 @@ def begin_login() -> dict:
     """Start Google OAuth 2.0 PKCE browser sign-in or link local gcloud ADC credentials."""
     cid, csec = _oauth_client_config()
     if not cid:
+        cli_p = _gemini_cli_creds_path()
+        if cli_p:
+            try:
+                cli_data = json.loads(cli_p.read_text(encoding="utf-8"))
+                tok = (cli_data.get("access_token") or "").strip()
+                if tok:
+                    acc = {
+                        "source": "gemini_cli",
+                        "access_token": tok,
+                        "refresh_token": (cli_data.get("refresh_token") or "").strip(),
+                        "expires_at": float(cli_data.get("expiry_date") or (time.time() + 3000)) / (1000.0 if float(cli_data.get("expiry_date") or 0) > 1e12 else 1.0),
+                        "email": "Gemini CLI Account",
+                    }
+                    with secret_store.locked(state_dir()):
+                        secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
+                    models = available_models()
+                    from . import chatgpt
+
+                    chatgpt.auto_select_if_unconfigured("gemini", models[0]["id"] if models else MODEL)
+                    _login.update(state="connected", message="Connected via Gemini CLI sign-in.")
+                    return {"connected": True, "source": "gemini_cli"}
+            except Exception:
+                pass
         adc_p = _adc_path()
         if adc_p:
             adc = json.loads(adc_p.read_text(encoding="utf-8"))
@@ -299,11 +376,50 @@ def begin_login() -> dict:
             chatgpt.auto_select_if_unconfigured("gemini", models[0]["id"] if models else MODEL)
             _login.update(state="connected", message="Connected via Google Cloud ADC.")
             return {"connected": True, "source": "gcloud_adc"}
-        raise GeminiError(
-            "To sign in with a Google Account, either run `gcloud auth application-default login` "
-            "or set MAYAKEEPS_GOOGLE_OAUTH_CLIENT_ID from Google Cloud Console. "
-            "(Note: consumer Google AI Pro/Ultra web subscriptions are billed separately from Gemini API access.)"
-        )
+        gcloud_exe = _gcloud_bin()
+        if gcloud_exe:
+            _login.update(state="pending", message="Opening Google sign-in via gcloud...")
+
+            def _run_gcloud():
+                try:
+                    proc = subprocess.run(
+                        [gcloud_exe, "auth", "application-default", "login", "--scopes", GOOGLE_SCOPES.replace(" ", ",")],
+                        capture_output=True,
+                        text=True,
+                        timeout=240,
+                        check=False,
+                    )
+                    if proc.returncode != 0:
+                        _login.update(state="error", message="Google sign-in via gcloud did not complete.")
+                        return
+                    adc_now = _adc_path()
+                    if not adc_now:
+                        _login.update(state="error", message="Google sign-in completed, but ADC credentials were not found.")
+                        return
+                    adc = json.loads(adc_now.read_text(encoding="utf-8"))
+                    tokens = _refresh_google_token(adc["client_id"], adc.get("client_secret", ""), adc["refresh_token"])
+                    acc = {
+                        "source": "gcloud_adc",
+                        "access_token": tokens["access_token"],
+                        "expires_at": time.time() + int(tokens.get("expires_in", 3600)),
+                        "email": adc.get("quota_project_id") or "Google Cloud ADC",
+                    }
+                    with secret_store.locked(state_dir()):
+                        secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
+                    models = available_models()
+                    from . import chatgpt
+
+                    chatgpt.auto_select_if_unconfigured("gemini", models[0]["id"] if models else MODEL)
+                    _login.update(state="connected", message="Signed in to Google via gcloud ADC.")
+                except Exception as exc:
+                    _login.update(state="error", message=str(exc))
+
+            threading.Thread(target=_run_gcloud, daemon=True).start()
+            return {"pending": True, "source": "gcloud_cli"}
+        return {
+            "needs_oauth_config": True,
+            "message": "Enter your Google OAuth Client ID below to sign in directly in your browser (or install gcloud CLI).",
+        }
 
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()

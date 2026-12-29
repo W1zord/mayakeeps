@@ -951,6 +951,7 @@ def client_setup_snippets(base_url: str = "http://127.0.0.1:8765") -> dict[str, 
     vscode_cfg = {"servers": {"mayakeeps": vscode_server}}
     return {
         "claude_desktop_and_cursor": json.dumps(stdio_cfg, indent=2),
+        "antigravity": json.dumps(stdio_cfg, indent=2),
         "vscode_copilot": json.dumps(vscode_cfg, indent=2),
         "claude_code_cli": f'claude mcp add mayakeeps -- "{py_exe}" -m mayakeeps.mcp_server',
         "http_endpoint": f"{base_url.rstrip('/')}/mcp",

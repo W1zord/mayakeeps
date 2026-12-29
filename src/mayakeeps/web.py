@@ -241,6 +241,12 @@ class KeyPayload(BaseModel):
     api_key: str
 
 
+class OAuthConfigPayload(BaseModel):
+    client_id: str
+    client_secret: str = ""
+    issuer: str = ""
+
+
 class VerifyProviderPayload(BaseModel):
     provider: str
 
@@ -727,6 +733,16 @@ def model_gemini_login(request: Request):
     return _model_result(gemini.begin_login)
 
 
+@app.post("/models/gemini/oauth-config")
+def model_gemini_oauth_config(payload: OAuthConfigPayload, request: Request):
+    if not _is_loopback(request):
+        return JSONResponse(
+            {"error": "Open MayaKeeps on http://127.0.0.1:8765 on your computer to configure Google sign-in."},
+            status_code=403,
+        )
+    return _model_result(lambda: gemini.save_oauth_config(payload.client_id, payload.client_secret))
+
+
 @app.post("/models/grok/key")
 def model_grok_key(payload: KeyPayload, request: Request):
     if not _is_loopback(request):
@@ -767,6 +783,16 @@ def model_grok_login(request: Request):
             status_code=403,
         )
     return _model_result(grok.begin_login)
+
+
+@app.post("/models/grok/oauth-config")
+def model_grok_oauth_config(payload: OAuthConfigPayload, request: Request):
+    if not _is_loopback(request):
+        return JSONResponse(
+            {"error": "Open MayaKeeps on http://127.0.0.1:8765 on your computer to configure xAI sign-in."},
+            status_code=403,
+        )
+    return _model_result(lambda: grok.save_oauth_config(payload.client_id, payload.client_secret, payload.issuer))
 
 
 @app.post("/models/copilot/key")

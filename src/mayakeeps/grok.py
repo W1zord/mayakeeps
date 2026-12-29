@@ -91,8 +91,42 @@ def has_key() -> bool:
 def _oauth_client_config() -> tuple[str, str, str]:
     cid = (os.environ.get("MAYAKEEPS_XAI_OAUTH_CLIENT_ID") or "").strip()
     csec = (os.environ.get("MAYAKEEPS_XAI_OAUTH_CLIENT_SECRET") or "").strip()
-    issuer = (os.environ.get("MAYAKEEPS_XAI_OAUTH_ISSUER") or XAI_OAUTH_ISSUER).rstrip("/")
-    return cid, csec, issuer
+    issuer = (os.environ.get("MAYAKEEPS_XAI_OAUTH_ISSUER") or "").strip().rstrip("/")
+    if cid:
+        return cid, csec, issuer or XAI_OAUTH_ISSUER
+    root = state_dir()
+    try:
+        if (root / "oauth_client.bin").exists():
+            with secret_store.locked(root):
+                saved = secret_store.read_json(root, "oauth_client.bin", protected=True)
+            scid = (saved.get("client_id") or "").strip()
+            scsec = (saved.get("client_secret") or "").strip()
+            siss = (saved.get("issuer") or XAI_OAUTH_ISSUER).strip().rstrip("/")
+            if scid:
+                return scid, scsec, siss
+    except (secret_store.SecretStoreError, OSError):
+        pass
+    return "", "", issuer or XAI_OAUTH_ISSUER
+
+
+def save_oauth_config(client_id: str, client_secret: str = "", issuer: str = "") -> dict:
+    cid = (client_id or "").strip()
+    csec = (client_secret or "").strip()
+    iss = (issuer or XAI_OAUTH_ISSUER).strip().rstrip("/")
+    if not cid:
+        raise GrokError("Enter an xAI OAuth Client ID.")
+    parsed = urlsplit(iss)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise GrokError("xAI OAuth Issuer must be a valid https:// URL.")
+    root = state_dir()
+    with secret_store.locked(root):
+        secret_store.write_json(
+            root,
+            "oauth_client.bin",
+            {"client_id": cid, "client_secret": csec, "issuer": iss},
+            protected=True,
+        )
+    return status()
 
 
 def _read_oauth() -> dict:
@@ -247,10 +281,10 @@ def begin_login() -> dict:
     """Start xAI OAuth 2.0 PKCE browser sign-in against accounts.x.ai."""
     cid, csec, issuer = _oauth_client_config()
     if not cid:
-        raise GrokError(
-            "xAI OAuth sign-in requires MAYAKEEPS_XAI_OAUTH_CLIENT_ID (an xAI-issued OAuth client ID). "
-            "Otherwise, paste an XAI_API_KEY from console.x.ai."
-        )
+        return {
+            "needs_oauth_config": True,
+            "message": "Enter your xAI OAuth Client ID below to sign in directly in your browser.",
+        }
 
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()

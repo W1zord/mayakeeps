@@ -745,6 +745,15 @@ export default function App() {
           showToast(`Connected to ${label}`);
           return;
         }
+        if (r.needs_oauth_config) {
+          setAccountMsg(
+            r.message || `Open MayaKeeps Models → OAuth Setup to enter your ${label} OAuth Client ID.`
+          );
+          return;
+        }
+        if (r.pending) {
+          setAccountMsg(`Complete ${label} sign-in in your browser...`);
+        }
         if (r.url) {
           window.open(r.url, "_blank", "noopener");
           setAccountMsg(
