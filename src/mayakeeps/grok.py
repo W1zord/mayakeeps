@@ -129,33 +129,45 @@ def _refresh_xai_token(issuer: str, client_id: str, client_secret: str, refresh_
         raise GrokError("Could not refresh xAI access token. Please try again.") from exc
 
 
+def has_oauth() -> bool:
+    return bool(_read_oauth())
+
+
+def oauth_token() -> str:
+    """Return Bearer token strictly from the signed-in xAI account (never API key)."""
+    acc = _read_oauth()
+    if not acc:
+        raise GrokError("Sign in with xAI first to use your xAI subscription.")
+    if time.time() >= acc.get("expires_at", 0) - 60 or not acc.get("access_token"):
+        if not acc.get("refresh_token") or not acc.get("client_id"):
+            raise GrokError("xAI sign-in expired. Sign in with xAI again.")
+        tokens = _refresh_xai_token(
+            acc.get("issuer") or XAI_OAUTH_ISSUER,
+            acc["client_id"],
+            acc.get("client_secret", ""),
+            acc["refresh_token"],
+        )
+        acc["access_token"] = tokens["access_token"]
+        acc["expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
+        if tokens.get("refresh_token"):
+            acc["refresh_token"] = tokens["refresh_token"]
+        with secret_store.locked(state_dir()):
+            secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
+    return acc["access_token"]
+
+
 def _auth_token() -> str:
     try:
         return api_key()
     except GrokError:
-        acc = _read_oauth()
-        if not acc:
-            raise
-        if time.time() >= acc.get("expires_at", 0) - 60 or not acc.get("access_token"):
-            if not acc.get("refresh_token") or not acc.get("client_id"):
-                raise GrokError("xAI sign-in expired. Sign in with xAI again.")
-            tokens = _refresh_xai_token(
-                acc.get("issuer") or XAI_OAUTH_ISSUER,
-                acc["client_id"],
-                acc.get("client_secret", ""),
-                acc["refresh_token"],
-            )
-            acc["access_token"] = tokens["access_token"]
-            acc["expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
-            if tokens.get("refresh_token"):
-                acc["refresh_token"] = tokens["refresh_token"]
-            with secret_store.locked(state_dir()):
-                secret_store.write_json(state_dir(), "oauth.bin", acc, protected=True)
-        return acc["access_token"]
+        return oauth_token()
 
 
 def status() -> dict:
     cid, _, _ = _oauth_client_config()
+    oauth = _read_oauth()
+    oauth_connected = bool(oauth)
+    oauth_email = oauth.get("email", "") if oauth else ""
     env_val, env_name = _env_key()
     if env_val:
         return {
@@ -163,7 +175,9 @@ def status() -> dict:
             "source": "env",
             "auth_mode": "api_key",
             "env_var": env_name,
-            "email": "",
+            "email": oauth_email,
+            "oauth_connected": oauth_connected,
+            "oauth_email": oauth_email,
             "oauth_configured": bool(cid),
             "login": dict(_login),
             "default_model": MODEL,
@@ -185,20 +199,23 @@ def status() -> dict:
             "source": "saved",
             "auth_mode": "api_key",
             "env_var": "",
-            "email": "",
+            "email": oauth_email,
+            "oauth_connected": oauth_connected,
+            "oauth_email": oauth_email,
             "oauth_configured": bool(cid),
             "login": dict(_login),
             "default_model": MODEL,
             "manage_url": MANAGE_URL,
         }
-    oauth = _read_oauth()
     if oauth:
         return {
             "connected": True,
             "source": "oauth",
             "auth_mode": "oauth",
             "env_var": "",
-            "email": oauth.get("email", ""),
+            "email": oauth_email,
+            "oauth_connected": True,
+            "oauth_email": oauth_email,
             "oauth_configured": bool(cid),
             "login": dict(_login),
             "default_model": MODEL,
@@ -210,6 +227,8 @@ def status() -> dict:
         "auth_mode": "",
         "env_var": "",
         "email": "",
+        "oauth_connected": False,
+        "oauth_email": "",
         "oauth_configured": bool(cid),
         "login": dict(_login),
         "default_model": MODEL,

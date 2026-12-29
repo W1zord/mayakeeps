@@ -66,6 +66,17 @@ BEST_VALUE_PRESETS: dict[str, dict[str, Any]] = {
         "scrapbook_image_provider": "chatgpt",
         "scrapbook_image_model": "chatgpt-image",
     },
+    "copilot": {
+        "label": "GitHub Copilot ($0 API)",
+        "chat_provider": "copilot",
+        "chat_model": "gpt-4.1",
+        "extraction_provider": "copilot",
+        "extraction_model": "gpt-4o-mini",
+        "scrapbook_text_provider": "copilot",
+        "scrapbook_text_model": "copilot-plan",
+        "scrapbook_image_provider": "",
+        "scrapbook_image_model": "",
+    },
 }
 
 
@@ -381,7 +392,7 @@ def _pick_available(preferred: str, available: list[dict]) -> str:
 def apply_best_value_preset(provider: str) -> dict[str, Any]:
     prov = (provider or "").strip().lower()
     if prov not in BEST_VALUE_PRESETS:
-        raise ValueError(f"Unknown preset '{prov}'. Choose openai, gemini, grok, or chatgpt.")
+        raise ValueError(f"Unknown preset '{prov}'. Choose openai, gemini, grok, chatgpt, or copilot.")
     preset = BEST_VALUE_PRESETS[prov]
     if prov == "openai":
         avail = openai_api.available_models()
@@ -389,6 +400,9 @@ def apply_best_value_preset(provider: str) -> dict[str, Any]:
         avail = gemini.available_models()
     elif prov == "grok":
         avail = grok.available_models()
+    elif prov == "copilot":
+        from . import copilot
+        avail = copilot.available_models()
     else:
         avail = chatgpt.available_models()
 

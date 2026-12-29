@@ -102,8 +102,8 @@ export const api = {
       body: JSON.stringify({ provider }),
     }),
 
-  loginProvider: (provider: "gemini" | "grok" | "chatgpt") =>
-    req<{ url?: string; connected?: boolean; source?: string }>(`/api/providers/${provider}/login`, {
+  loginProvider: (provider: "gemini" | "grok" | "copilot" | "chatgpt") =>
+    req<{ url?: string; user_code?: string; connected?: boolean; source?: string }>(`/api/providers/${provider}/login`, {
       method: "POST",
     }),
 

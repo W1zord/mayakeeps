@@ -43,6 +43,7 @@ Issues = "https://github.com/madaxx01/mayakeeps/issues"
 mayakeeps = "mayakeeps.__main__:main"
 mayakeeps-web = "mayakeeps.web:serve"
 mayakeeps-widget = "mayakeeps.widget:main"
+mayakeeps-mcp = "mayakeeps.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

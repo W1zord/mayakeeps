@@ -4,7 +4,7 @@ export interface VibeOption {
   prompt: string;
 }
 
-export type ScrapbookProvider = "gemini" | "openai" | "grok" | "chatgpt";
+export type ScrapbookProvider = "gemini" | "gemini_sub" | "openai" | "grok" | "grok_sub" | "copilot" | "chatgpt";
 
 export interface TextModelOption {
   provider: ScrapbookProvider;
@@ -84,8 +84,11 @@ export interface HealthInfo {
   ok: boolean;
   maya_db_connected: boolean;
   gemini_configured: boolean;
+  gemini_sub_configured?: boolean;
   openai_configured?: boolean;
   grok_configured?: boolean;
+  grok_sub_configured?: boolean;
+  copilot_configured?: boolean;
   chatgpt_configured?: boolean;
   provider_auth?: Record<string, ProviderAuthInfo>;
   vibes: Record<string, VibeOption>;

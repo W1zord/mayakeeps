@@ -674,7 +674,10 @@ export default function App() {
       const targets: string[] = [];
       if (health.openai_configured) targets.push("openai");
       if (health.gemini_configured) targets.push("gemini");
+      if (health.gemini_sub_configured) targets.push("gemini_sub");
       if (health.grok_configured) targets.push("grok");
+      if (health.grok_sub_configured) targets.push("grok_sub");
+      if (health.copilot_configured) targets.push("copilot");
       if (health.chatgpt_configured) targets.push("chatgpt");
       if (!targets.length) {
         showToast("Connect OpenAI, Gemini, Grok, or ChatGPT in MayaKeeps Models first.");
@@ -723,8 +726,15 @@ export default function App() {
   }, [health, showToast]);
 
   const handleAccountLogin = useCallback(
-    async (provider: "gemini" | "grok" | "chatgpt") => {
-      const label = provider === "gemini" ? "Google" : provider === "grok" ? "xAI" : "ChatGPT";
+    async (provider: "gemini" | "grok" | "copilot" | "chatgpt") => {
+      const label =
+        provider === "gemini"
+          ? "Google"
+          : provider === "grok"
+          ? "xAI"
+          : provider === "copilot"
+          ? "GitHub Copilot"
+          : "ChatGPT";
       setAccountMsg(`Starting ${label} sign-in...`);
       try {
         const r = await api.loginProvider(provider);
@@ -737,7 +747,11 @@ export default function App() {
         }
         if (r.url) {
           window.open(r.url, "_blank", "noopener");
-          setAccountMsg(`Complete ${label} sign-in in your browser...`);
+          setAccountMsg(
+            r.user_code
+              ? `Enter code ${r.user_code} at ${r.url} to finish ${label} sign-in...`
+              : `Complete ${label} sign-in in your browser...`
+          );
           let tries = 0;
           const timer = window.setInterval(async () => {
             tries += 1;
@@ -954,10 +968,13 @@ export default function App() {
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: "0.78rem" }}>
               {[
-                { key: "openai", label: "OpenAI API", ok: Boolean(health.openai_configured) },
-                { key: "gemini", label: "Gemini (API / Google)", ok: Boolean(health.gemini_configured) },
-                { key: "grok", label: "Grok (API / xAI)", ok: Boolean(health.grok_configured) },
+                { key: "gemini_sub", label: "Gemini Subscription", ok: Boolean(health.gemini_sub_configured) },
+                { key: "grok_sub", label: "xAI Subscription", ok: Boolean(health.grok_sub_configured) },
+                { key: "copilot", label: "GitHub Copilot", ok: Boolean(health.copilot_configured) },
                 { key: "chatgpt", label: "ChatGPT Plan", ok: Boolean(health.chatgpt_configured) },
+                { key: "openai", label: "OpenAI API", ok: Boolean(health.openai_configured) },
+                { key: "gemini", label: "Gemini API", ok: Boolean(health.gemini_configured) },
+                { key: "grok", label: "xAI / Grok API", ok: Boolean(health.grok_configured) },
               ].map((p) => {
                 const v = verifyMap[p.key];
                 const auth = health.provider_auth?.[p.key];
@@ -1002,21 +1019,28 @@ export default function App() {
                 style={{ fontSize: "0.75rem", padding: "4px 9px" }}
                 onClick={() => handleAccountLogin("gemini")}
               >
-                {health.provider_auth?.gemini?.auth_mode === "oauth"
-                  ? "Reconnect Google"
+                {health.gemini_sub_configured
+                  ? "Reconnect Google (Gemini Sub)"
                   : health.provider_auth?.gemini?.adc_available &&
                     !health.provider_auth?.gemini?.oauth_configured
                   ? "Connect Google (ADC)"
-                  : "Sign in with Google"}
+                  : "Sign in with Google (Gemini Sub)"}
               </button>
               <button
                 className="btn"
                 style={{ fontSize: "0.75rem", padding: "4px 9px" }}
                 onClick={() => handleAccountLogin("grok")}
               >
-                {health.provider_auth?.grok?.auth_mode === "oauth"
-                  ? "Reconnect xAI"
-                  : "Sign in with xAI"}
+                {health.grok_sub_configured
+                  ? "Reconnect xAI (Grok Sub)"
+                  : "Sign in with xAI (Grok Sub)"}
+              </button>
+              <button
+                className="btn"
+                style={{ fontSize: "0.75rem", padding: "4px 9px" }}
+                onClick={() => handleAccountLogin("copilot")}
+              >
+                {health.copilot_configured ? "Reconnect Copilot" : "Sign in with GitHub Copilot"}
               </button>
               <button
                 className="btn"
@@ -1078,8 +1102,11 @@ export default function App() {
                     value={m.id}
                     disabled={
                       (m.provider === "gemini" && !health.gemini_configured) ||
+                      (m.provider === "gemini_sub" && !health.gemini_sub_configured) ||
                       (m.provider === "openai" && !health.openai_configured) ||
                       (m.provider === "grok" && !health.grok_configured) ||
+                      (m.provider === "grok_sub" && !health.grok_sub_configured) ||
+                      (m.provider === "copilot" && !health.copilot_configured) ||
                       (m.provider === "chatgpt" && !health.chatgpt_configured)
                     }
                   >
@@ -1117,8 +1144,11 @@ export default function App() {
                     value={m.id}
                     disabled={
                       (m.provider === "gemini" && !health.gemini_configured) ||
+                      (m.provider === "gemini_sub" && !health.gemini_sub_configured) ||
                       (m.provider === "openai" && !health.openai_configured) ||
                       (m.provider === "grok" && !health.grok_configured) ||
+                      (m.provider === "grok_sub" && !health.grok_sub_configured) ||
+                      (m.provider === "copilot" && !health.copilot_configured) ||
                       (m.provider === "chatgpt" && !health.chatgpt_configured)
                     }
                   >

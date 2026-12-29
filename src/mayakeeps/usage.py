@@ -48,13 +48,13 @@ MODEL_PRICING_PER_M: dict[str, tuple[float, float, float]] = {
     "grok-2": (2.00, 0.50, 10.00),
 }
 
-_ZERO_COST_PROVIDERS = {"chatgpt", "ollama", "openai-compatible", "local"}
+_ZERO_COST_PROVIDERS = {"chatgpt", "copilot", "ollama", "openai-compatible", "local"}
 
 
 def lookup_pricing(provider: str, model: str) -> tuple[tuple[float, float, float] | None, str]:
     """Return ((input_per_m, cached_per_m, output_per_m) | None, billing_mode)."""
     prov = (provider or "").strip().lower()
-    if prov == "chatgpt":
+    if prov in ("chatgpt", "copilot"):
         return (0.0, 0.0, 0.0), "subscription"
     if prov in ("ollama", "openai-compatible", "local"):
         return (0.0, 0.0, 0.0), "local"

@@ -34,9 +34,9 @@ jobs:
         run: |
           node --check desktop/main.js
           node --check desktop/preload.js
-      - name: Build Keepsake Scrapbook frontend
+      - name: Type-check and build Keepsake Scrapbook frontend
         working-directory: src/mayakeeps/scrapbook/web
-        run: npm ci && npm run build
+        run: npm ci && npx tsc --noEmit && npm run build
 
   build-desktop-installers:
     needs: [test, desktop-and-scrapbook]

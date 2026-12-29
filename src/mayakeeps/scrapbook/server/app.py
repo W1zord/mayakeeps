@@ -30,8 +30,11 @@ from .ai_illustrator import (
     get_active_pricing,
     get_provider_auth_summary,
     has_chatgpt_plan,
+    has_copilot_plan,
     has_gemini_key,
+    has_gemini_subscription,
     has_grok_key,
+    has_grok_subscription,
     has_openai_key,
     resolve_ai_settings,
     verify_scrapbook_provider,
@@ -276,8 +279,11 @@ def health() -> dict[str, Any]:
         "ok": True,
         "maya_db_connected": maya_reader.MAYA_DB_PATH.exists(),
         "gemini_configured": has_gemini_key(),
+        "gemini_sub_configured": has_gemini_subscription(),
         "openai_configured": has_openai_key(),
         "grok_configured": has_grok_key(),
+        "grok_sub_configured": has_grok_subscription(),
+        "copilot_configured": has_copilot_plan(),
         "chatgpt_configured": has_chatgpt_plan(),
         "provider_auth": get_provider_auth_summary(),
         "vibes": STYLE_VIBES,
@@ -296,8 +302,11 @@ def get_ai_settings() -> dict[str, Any]:
         "pricing": get_active_pricing(settings),
         "providers": PROVIDER_CATALOG,
         "gemini_configured": has_gemini_key(),
+        "gemini_sub_configured": has_gemini_subscription(),
         "openai_configured": has_openai_key(),
         "grok_configured": has_grok_key(),
+        "grok_sub_configured": has_grok_subscription(),
+        "copilot_configured": has_copilot_plan(),
         "chatgpt_configured": has_chatgpt_plan(),
         "provider_auth": get_provider_auth_summary(),
     }
@@ -330,6 +339,9 @@ def provider_account_login(provider: str, request: Request) -> dict[str, Any]:
         if prov == "grok":
             from ... import grok as mk_grok
             return mk_grok.begin_login()
+        if prov == "copilot":
+            from ... import copilot as mk_copilot
+            return mk_copilot.begin_login()
         if prov == "chatgpt":
             from ... import chatgpt as mk_cg
             return {"url": mk_cg.begin_login()}

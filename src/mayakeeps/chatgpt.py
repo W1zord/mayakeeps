@@ -30,7 +30,7 @@ ISSUER = "https://auth.openai.com"
 TOKEN_URL = ISSUER + "/api/accounts/oauth/token"
 PLAN_SCOPE = "chatgpt.tokens.use.direct"
 MANAGE_URL = "https://chatgpt.com/#settings/Usage"
-VALID_PROVIDERS = ("chatgpt", "openai", "gemini", "grok", "local")
+VALID_PROVIDERS = ("chatgpt", "openai", "gemini", "grok", "copilot", "local")
 _login = {"state": "idle", "message": ""}
 
 
@@ -86,7 +86,7 @@ def settings() -> dict:
             "extraction_model": MODEL,
             "configured": True,
         }
-    from . import gemini, grok, openai_api
+    from . import copilot, gemini, grok, openai_api
 
     if openai_api.has_key():
         return {
@@ -110,6 +110,14 @@ def settings() -> dict:
             "chat_model": grok.MODEL,
             "extraction_provider": "grok",
             "extraction_model": grok.MODEL,
+            "configured": True,
+        }
+    if copilot.status()["connected"]:
+        return {
+            "chat_provider": "copilot",
+            "chat_model": copilot.MODEL,
+            "extraction_provider": "copilot",
+            "extraction_model": copilot.MODEL,
             "configured": True,
         }
     return {
@@ -234,6 +242,13 @@ def save_settings(value: dict) -> None:
         supported = {m["id"] for m in grok.available_models()}
         if any(model not in supported for model in grk):
             raise ChatGPTError("A selected Grok model is not available for your API key.")
+    cop = [value[role + "_model"] for role in ("chat", "extraction") if value[role + "_provider"] == "copilot"]
+    if cop:
+        from . import copilot
+
+        supported = {m["id"] for m in copilot.available_models()}
+        if any(model not in supported for model in cop):
+            raise ChatGPTError("A selected GitHub Copilot model is not available on your plan.")
     with secret_store.locked(state_dir()):
         _write(
             "models.json",
@@ -242,7 +257,7 @@ def save_settings(value: dict) -> None:
 
 
 def status() -> dict:
-    from . import gemini, grok, openai_api, providers
+    from . import copilot, gemini, grok, openai_api, providers
 
     with secret_store.locked(state_dir()):
         account = _read("credentials.bin", protected=True)
@@ -261,6 +276,7 @@ def status() -> dict:
         "manage_url": MANAGE_URL,
         "gemini": gemini.status(),
         "grok": grok.status(),
+        "copilot": copilot.status(),
         "openai": openai_api.status(),
     }
 

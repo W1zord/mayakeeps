@@ -1161,6 +1161,7 @@ async function loadModelsDrawer() {
             <option value="openai" ${s.chat_provider==='openai'?'selected':''}>OpenAI API</option>
             <option value="gemini" ${s.chat_provider==='gemini'?'selected':''}>Gemini API</option>
             <option value="grok" ${s.chat_provider==='grok'?'selected':''}>Grok (xAI)</option>
+            <option value="copilot" ${s.chat_provider==='copilot'?'selected':''}>GitHub Copilot</option>
             <option value="local" ${s.chat_provider==='local'?'selected':''}>Local (Ollama/OpenAI-compat)</option>
           </select>
           <select id="m-chat-select" style="flex:1"></select>
@@ -1176,6 +1177,7 @@ async function loadModelsDrawer() {
             <option value="openai" ${s.extraction_provider==='openai'?'selected':''}>OpenAI API</option>
             <option value="gemini" ${s.extraction_provider==='gemini'?'selected':''}>Gemini API</option>
             <option value="grok" ${s.extraction_provider==='grok'?'selected':''}>Grok (xAI)</option>
+            <option value="copilot" ${s.extraction_provider==='copilot'?'selected':''}>GitHub Copilot</option>
             <option value="local" ${s.extraction_provider==='local'?'selected':''}>Local (Ollama/OpenAI-compat)</option>
           </select>
           <select id="m-ext-select" style="flex:1"></select>
@@ -1193,6 +1195,7 @@ async function loadModelsDrawer() {
           <button class="small" data-preset="openai" ${oai.connected ? '' : 'disabled'}>OpenAI</button>
           <button class="small" data-preset="gemini" ${st.gemini.connected ? '' : 'disabled'}>Gemini</button>
           <button class="small" data-preset="grok" ${st.grok && st.grok.connected ? '' : 'disabled'}>Grok</button>
+          <button class="small" data-preset="copilot" ${st.copilot && st.copilot.connected ? '' : 'disabled'}>Copilot ($0)</button>
           <button class="small" data-preset="chatgpt" ${st.connected ? '' : 'disabled'}>ChatGPT ($0)</button>
         </div>
       </div>
@@ -1237,6 +1240,25 @@ async function loadModelsDrawer() {
 
       <div class="setup-box">
         <div class="row" style="justify-content:space-between">
+          <strong>GitHub Copilot Subscription (Device Sign-In or Token)</strong>
+          <span class="pill ${st.copilot && st.copilot.connected ? 'green' : ''}" id="verify-pill-copilot">${st.copilot && st.copilot.connected ? 'Connected (' + esc(st.copilot.email || st.copilot.source) + ')' : 'Not configured'}</span>
+        </div>
+        <div class="muted">${st.copilot && st.copilot.connected ? 'Connected — click Verify to test connection and list models included in your GitHub Copilot plan ($0 API cost).' : 'Sign in with your GitHub Copilot subscription via Device Code or paste a GitHub OAuth token.'}</div>
+        <div class="row">
+          <button class="small primary" id="m-copilot-login">${st.copilot && st.copilot.auth_mode === 'oauth' ? 'Reconnect GitHub Copilot' : 'Sign in with GitHub Copilot'}</button>
+          ${st.copilot && st.copilot.connected ? '<button class="small" data-verify-prov="copilot">Verify &amp; List Models</button>' : ''}
+          ${st.copilot && st.copilot.connected && st.copilot.source !== 'env' ? '<button class="small danger" id="m-copilot-disc">Disconnect</button>' : ''}
+        </div>
+        <div class="row">
+          <input type="password" id="m-copilot-key" placeholder="gho_... / ghu_... (optional token)" style="flex:1" />
+          <button class="small" id="m-copilot-save">Save Token</button>
+        </div>
+        <div class="muted" id="m-copilot-msg"></div>
+        <div id="verify-out-copilot"></div>
+      </div>
+
+      <div class="setup-box">
+        <div class="row" style="justify-content:space-between">
           <strong>Optional: Local Server (Ollama / OpenAI-compatible)</strong>
           <span class="pill" id="verify-pill-local">Not checked</span>
         </div>
@@ -1245,6 +1267,50 @@ async function loadModelsDrawer() {
           <button class="small" data-verify-prov="local">Verify &amp; List Models</button>
         </div>
         <div id="verify-out-local"></div>
+      </div>
+
+      <div class="setup-box" id="mcp-bridge-box">
+        <div class="row" style="justify-content:space-between">
+          <strong>MCP Agent Bridge (Claude, Cursor, Copilot &amp; External Tools)</strong>
+          <span class="pill" id="mcp-server-pill">Loading...</span>
+        </div>
+        <div class="muted">Expose MayaKeeps memory &amp; tasks to other agent apps via MCP, or connect external MCP servers for Maya to control (approval-gated).</div>
+        <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">
+          <label class="muted" style="display:flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="mcp-srv-enabled" /> Server Enabled
+          </label>
+          <label class="muted" style="display:flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="mcp-srv-writes" /> Allow Write Tools (todos/habits/notes)
+          </label>
+          <label class="muted" style="display:flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="mcp-srv-token" /> Require Bearer Token (HTTP /mcp)
+          </label>
+          <button class="small" id="mcp-copy-token" style="display:none">Copy Token</button>
+          <button class="small" id="mcp-rotate-token" style="display:none">Rotate Token</button>
+          <button class="small" id="mcp-copy-claude">Copy Claude/Cursor JSON</button>
+          <button class="small" id="mcp-copy-vscode">Copy VS Code JSON</button>
+          <button class="small" id="mcp-copy-cli">Copy Claude Code CLI</button>
+        </div>
+        <div class="muted" id="mcp-copy-msg"></div>
+        <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--rule)">
+          <div class="muted" style="margin-bottom:4px"><strong>External MCP Servers Maya Can Control</strong> (every call requires your approval):</div>
+          <div id="mcp-presets-row" class="row" style="flex-wrap:wrap;gap:5px;margin-bottom:6px"></div>
+          <div id="mcp-clients-list" class="muted">None configured yet.</div>
+          <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">
+            <input id="mcp-c-name" placeholder="Name (e.g. GitHub, Notion)" style="width:140px" />
+            <select id="mcp-c-transport" style="width:82px">
+              <option value="stdio">stdio</option>
+              <option value="http">http</option>
+            </select>
+            <input id="mcp-c-target" placeholder="Command + args (stdio) or http://... URL" style="flex:1;min-width:160px" />
+            <button class="small primary" id="mcp-c-add">Add &amp; Discover</button>
+          </div>
+          <div class="muted" id="mcp-c-msg"></div>
+        </div>
+        <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--rule)">
+          <div class="muted" style="margin-bottom:4px"><strong>Recent MCP Audit Log</strong></div>
+          <div id="mcp-audit-log" class="muted" style="font-size:12px">No MCP tool calls logged yet.</div>
+        </div>
       </div>
     `;
 
@@ -1448,6 +1514,196 @@ async function loadModelsDrawer() {
     };
     const grokDisc = document.getElementById('m-grok-disc');
     if (grokDisc) grokDisc.onclick = async () => { delete modelCatalogCache.grok; await api('/models/grok/disconnect', { method: 'POST' }); await initApp(); loadModelsDrawer(); };
+
+    document.getElementById('m-copilot-login').onclick = async () => {
+      const msg = document.getElementById('m-copilot-msg');
+      msg.textContent = 'Starting GitHub Copilot device sign-in...';
+      try {
+        const r = await api('/models/copilot/login', { method: 'POST' });
+        if (r.url) {
+          window.open(r.url, '_blank');
+          msg.textContent = r.user_code
+            ? `Enter code ${r.user_code} at ${r.url} to finish signing in...`
+            : 'Complete GitHub Copilot sign-in in your browser...';
+          pollProviderLogin('copilot', msg);
+        }
+      } catch (e) { msg.textContent = e.message; }
+    };
+
+    document.getElementById('m-copilot-save').onclick = async () => {
+      try {
+        delete modelCatalogCache.copilot;
+        await api('/models/copilot/key', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ api_key: document.getElementById('m-copilot-key').value }),
+        });
+        await initApp(); loadModelsDrawer();
+      } catch (e) { alert(e.message); }
+    };
+    const copDisc = document.getElementById('m-copilot-disc');
+    if (copDisc) copDisc.onclick = async () => { delete modelCatalogCache.copilot; await api('/models/copilot/disconnect', { method: 'POST' }); await initApp(); loadModelsDrawer(); };
+
+    async function loadMcpPanel() {
+      const pill = document.getElementById('mcp-server-pill');
+      const enEl = document.getElementById('mcp-srv-enabled');
+      const wrEl = document.getElementById('mcp-srv-writes');
+      const tokEl = document.getElementById('mcp-srv-token');
+      const copyTokBtn = document.getElementById('mcp-copy-token');
+      const rotTokBtn = document.getElementById('mcp-rotate-token');
+      const presetsRow = document.getElementById('mcp-presets-row');
+      const auditEl = document.getElementById('mcp-audit-log');
+      const listEl = document.getElementById('mcp-clients-list');
+      const copyMsg = document.getElementById('mcp-copy-msg');
+      const cMsg = document.getElementById('mcp-c-msg');
+      if (!pill || !enEl || !wrEl || !listEl) return;
+      try {
+        const ms = await api('/api/mcp/status');
+        const srv = ms.server || {};
+        enEl.checked = !!srv.enabled;
+        wrEl.checked = !!srv.allow_writes;
+        if (tokEl) {
+          tokEl.checked = !!srv.require_token;
+          tokEl.disabled = !!srv.token_from_env;
+        }
+        if (copyTokBtn) copyTokBtn.style.display = srv.require_token && srv.has_token ? '' : 'none';
+        if (rotTokBtn) rotTokBtn.style.display = srv.require_token && !srv.token_from_env ? '' : 'none';
+        pill.className = 'pill ' + (srv.enabled ? 'green' : '');
+        pill.textContent = srv.enabled
+          ? (srv.allow_writes ? 'On · Read/Write' : 'On · Read-Only') + (srv.require_token ? ' · Token' : '')
+          : 'Disabled';
+
+        const copySnippet = async (txt, label) => {
+          try { await navigator.clipboard.writeText(txt); copyMsg.textContent = `Copied ${label} config to clipboard!`; }
+          catch { copyMsg.textContent = txt; }
+        };
+        if (copyTokBtn) copyTokBtn.onclick = async () => {
+          try {
+            const res = await api('/api/mcp/server/token', { method: 'POST' });
+            await copySnippet(res.auth_token, 'MCP Bearer Token');
+          } catch (e) { copyMsg.textContent = e.message; }
+        };
+        if (rotTokBtn) rotTokBtn.onclick = async () => {
+          await api('/api/mcp/server', {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ rotate_token: true }),
+          });
+          copyMsg.textContent = 'Rotated MCP Bearer token.';
+          loadMcpPanel();
+        };
+        document.getElementById('mcp-copy-claude').onclick = () => copySnippet(ms.snippets.claude_desktop_and_cursor, 'Claude Desktop / Cursor');
+        document.getElementById('mcp-copy-vscode').onclick = () => copySnippet(ms.snippets.vscode_copilot, 'VS Code / Copilot');
+        document.getElementById('mcp-copy-cli').onclick = () => copySnippet(ms.snippets.claude_code_cli, 'Claude Code CLI');
+
+        const updateSrv = async () => {
+          await api('/api/mcp/server', {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              enabled: enEl.checked,
+              allow_writes: wrEl.checked,
+              require_token: tokEl ? tokEl.checked : false,
+            }),
+          });
+          loadMcpPanel();
+        };
+        enEl.onchange = updateSrv;
+        wrEl.onchange = updateSrv;
+        if (tokEl) tokEl.onchange = updateSrv;
+
+        if (presetsRow) {
+          const presets = ms.presets || [];
+          presetsRow.innerHTML = '<span class="muted" style="font-size:12px">Presets:</span>' + presets.map(p =>
+            `<button class="small" data-mcp-preset="${esc(p.id)}" title="${esc(p.desc)}">+ ${esc(p.name)}</button>`
+          ).join('');
+          presetsRow.querySelectorAll('[data-mcp-preset]').forEach(btn => {
+            btn.onclick = () => {
+              const p = presets.find(x => x.id === btn.dataset.mcpPreset);
+              if (!p) return;
+              document.getElementById('mcp-c-name').value = p.name;
+              document.getElementById('mcp-c-transport').value = p.transport;
+              document.getElementById('mcp-c-target').value = p.transport === 'stdio'
+                ? [p.command, ...(p.args || [])].join(' ')
+                : (p.url || '');
+              cMsg.textContent = `Loaded ${p.name} preset (${p.desc}). Click Add & Discover to connect.`;
+            };
+          });
+        }
+
+        if (auditEl) {
+          const logs = (ms.audit_log || []).slice(0, 8);
+          if (!logs.length) {
+            auditEl.textContent = 'No MCP tool calls logged yet.';
+          } else {
+            auditEl.innerHTML = logs.map(a =>
+              `<div style="padding:2px 0">${esc(a.ts)} · <strong>${a.direction === 'inbound' ? '← In' : '→ Out'}</strong> · ${esc(a.server)} / <code>${esc(a.tool)}</code> · <span style="color:${a.ok ? 'var(--sage, #4fd6be)' : '#c75a5a'}">${a.ok ? 'ok' : esc(a.summary || 'error')}</span></div>`
+            ).join('');
+          }
+        }
+
+        const clients = ms.clients || [];
+        if (!clients.length) {
+          listEl.innerHTML = '<span class="muted">No external MCP servers added yet.</span>';
+        } else {
+          listEl.innerHTML = clients.map(c => `
+            <div class="row" style="justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--rule)">
+              <span><strong>${esc(c.name)}</strong> <span class="muted">(${esc(c.transport)} · ${(c.tools||[]).length} tool${(c.tools||[]).length===1?'':'s'})</span></span>
+              <span class="row" style="gap:4px">
+                <button class="small" data-mcp-disc="${esc(c.id)}">Discover</button>
+                <button class="small danger" data-mcp-del="${esc(c.id)}">Remove</button>
+              </span>
+            </div>
+          `).join('');
+          listEl.querySelectorAll('[data-mcp-disc]').forEach(btn => {
+            btn.onclick = async () => {
+              cMsg.textContent = 'Discovering tools...';
+              try {
+                const r = await api('/api/mcp/clients/' + encodeURIComponent(btn.dataset.mcpDisc) + '/discover', { method: 'POST' });
+                cMsg.textContent = `Discovered ${(r.client.tools||[]).length} tool(s) from ${r.client.name}.`;
+                loadMcpPanel();
+              } catch (e) { cMsg.textContent = e.message; }
+            };
+          });
+          listEl.querySelectorAll('[data-mcp-del]').forEach(btn => {
+            btn.onclick = async () => {
+              await api('/api/mcp/clients/' + encodeURIComponent(btn.dataset.mcpDel), { method: 'DELETE' });
+              loadMcpPanel();
+            };
+          });
+        }
+
+        document.getElementById('mcp-c-add').onclick = async () => {
+          const name = document.getElementById('mcp-c-name').value.trim();
+          const transport = document.getElementById('mcp-c-transport').value;
+          const target = document.getElementById('mcp-c-target').value.trim();
+          if (!name || !target) { cMsg.textContent = 'Enter a server name and command or URL.'; return; }
+          cMsg.textContent = 'Saving & discovering tools...';
+          try {
+            const parts = transport === 'stdio' ? target.split(/\s+/) : [];
+            const saved = await api('/api/mcp/clients', {
+              method: 'POST', headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                name, transport,
+                command: transport === 'stdio' ? (parts[0] || '') : '',
+                args: transport === 'stdio' ? parts.slice(1) : [],
+                url: transport === 'http' ? target : '',
+                enabled: true,
+              }),
+            });
+            document.getElementById('mcp-c-name').value = '';
+            document.getElementById('mcp-c-target').value = '';
+            try {
+              const disc = await api('/api/mcp/clients/' + encodeURIComponent(saved.client.id) + '/discover', { method: 'POST' });
+              cMsg.textContent = `Connected ${saved.client.name} (${(disc.client.tools||[]).length} tools ready for Maya).`;
+            } catch (de) {
+              cMsg.textContent = `Saved ${saved.client.name}, discovery failed: ${de.message}`;
+            }
+            loadMcpPanel();
+          } catch (e) { cMsg.textContent = e.message; }
+        };
+      } catch (e) {
+        pill.textContent = 'Error';
+      }
+    }
+    loadMcpPanel();
 
     for (const [role, localModel] of [['chat', st.local_chat_model], ['ext', st.local_extraction_model]]) {
       const provider = document.getElementById('m-' + role + '-prov');

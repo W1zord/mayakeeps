@@ -12,7 +12,7 @@ from typing import Callable, Iterator, Optional
 
 import httpx
 
-from . import chatgpt, config, gemini, grok, openai_api, usage
+from . import chatgpt, config, copilot, gemini, grok, openai_api, usage
 
 _TIMEOUT = httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=30.0)
 
@@ -181,6 +181,9 @@ def chat_stream(messages: list[dict]) -> Iterator[str]:
     if provider == "grok":
         yield from grok.stream(messages, selected["chat_model"])
         return
+    if provider == "copilot":
+        yield from copilot.stream(messages, selected["chat_model"])
+        return
     model = selected["chat_model"] or config.CHAT_MODEL
     raw = (
         _openai_compat_chat_stream(messages, model)
@@ -199,6 +202,8 @@ def _call_once_provider(provider: str, model: str, messages: list[dict]) -> str:
         return "".join(gemini.stream(messages, model, max_chars=64000))
     if provider == "grok":
         return "".join(grok.stream(messages, model, max_chars=64000))
+    if provider == "copilot":
+        return "".join(copilot.stream(messages, model, max_chars=64000))
     client = _ollama_client(config.EXTRACTION_OLLAMA_HOST)
     m = model or config.EXTRACTION_MODEL
     with usage.request("ollama", m) as call:
@@ -236,6 +241,8 @@ def _fallback_extraction_candidates(selected: dict) -> list[tuple[str, str]]:
         candidates.append(("gemini", gemini.MODEL))
     if primary != "grok" and chat_p != "grok" and st.get("grok", {}).get("connected"):
         candidates.append(("grok", grok.MODEL))
+    if primary != "copilot" and chat_p != "copilot" and st.get("copilot", {}).get("connected"):
+        candidates.append(("copilot", copilot.MODEL))
     return candidates
 
 
@@ -251,14 +258,14 @@ def chat_once(messages: list[dict]) -> str:
     model = selected["extraction_model"]
     try:
         return _call_once_provider(provider, model, messages)
-    except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, grok.GrokError) as exc:
+    except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, grok.GrokError, copilot.CopilotError) as exc:
         if not _is_rate_limit_error(exc):
             raise
         # Brief backoff retry once on the primary provider
         time.sleep(1.0)
         try:
             return _call_once_provider(provider, model, messages)
-        except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, grok.GrokError) as retry_exc:
+        except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, grok.GrokError, copilot.CopilotError) as retry_exc:
             if not _is_rate_limit_error(retry_exc):
                 raise
             # Automatically fall back to another connected provider so memory sync doesn't stall
@@ -374,7 +381,7 @@ def verify_provider(provider: str) -> dict:
         return {
             "ok": False,
             "provider": prov,
-            "error": f"Unknown provider '{prov}'. Choose chatgpt, openai, gemini, grok, or local.",
+            "error": f"Unknown provider '{prov}'. Choose chatgpt, openai, gemini, grok, copilot, or local.",
             "models": [],
             "model_count": 0,
         }
@@ -383,6 +390,7 @@ def verify_provider(provider: str) -> dict:
         "openai": openai_api.API,
         "gemini": gemini.API,
         "grok": grok.API,
+        "copilot": copilot.API,
         "local": config.CHAT_OPENAI_URL or config.CHAT_OLLAMA_HOST,
     }
     t0 = time.perf_counter()
@@ -395,6 +403,8 @@ def verify_provider(provider: str) -> dict:
             models = gemini.available_models()
         elif prov == "grok":
             models = grok.available_models()
+        elif prov == "copilot":
+            models = copilot.available_models()
         else:
             models = local_available_models()
         latency_ms = int((time.perf_counter() - t0) * 1000)
@@ -406,7 +416,7 @@ def verify_provider(provider: str) -> dict:
             "model_count": len(models),
             "models": models,
         }
-    except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, grok.GrokError, LocalProviderUnavailable) as exc:
+    except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, grok.GrokError, copilot.CopilotError, LocalProviderUnavailable) as exc:
         latency_ms = int((time.perf_counter() - t0) * 1000)
         return {
             "ok": False,

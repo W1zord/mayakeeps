@@ -1,7 +1,7 @@
 """Bounded native tool loop for OpenAI (ChatGPT & API) and Gemini chat providers."""
 from __future__ import annotations
 
-from . import approvals, chatgpt, config, gemini, grok, openai_api, tools
+from . import approvals, chatgpt, config, copilot, gemini, grok, openai_api, tools
 
 TOOL_GUIDE = (
     "You can use real tools. Only describe an action as done when its tool output "
@@ -39,6 +39,8 @@ def _responder_for(provider: str):
         return gemini.respond
     if provider == "grok":
         return grok.respond
+    if provider == "copilot":
+        return copilot.respond
     if provider == "openai":
         return openai_api.respond
     return chatgpt.respond

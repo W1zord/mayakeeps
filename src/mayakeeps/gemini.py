@@ -172,6 +172,18 @@ def _oauth_headers() -> dict | None:
     return {"Authorization": "Bearer " + acc["access_token"]}
 
 
+def has_oauth() -> bool:
+    return bool(_read_oauth())
+
+
+def oauth_headers() -> dict:
+    """Return Bearer headers strictly from the signed-in Google account / ADC (never API key)."""
+    headers = _oauth_headers()
+    if not headers:
+        raise GeminiError("Sign in with Google first to use your Gemini subscription.")
+    return headers
+
+
 def _auth_headers() -> dict:
     try:
         return {"x-goog-api-key": api_key()}
@@ -185,6 +197,9 @@ def _auth_headers() -> dict:
 def status() -> dict:
     cid, _ = _oauth_client_config()
     adc_avail = _adc_path() is not None
+    oauth = _read_oauth()
+    oauth_connected = bool(oauth)
+    oauth_email = oauth.get("email", "") if oauth else ""
     env_val, env_name = _env_key()
     if env_val:
         return {
@@ -192,7 +207,9 @@ def status() -> dict:
             "source": "env",
             "auth_mode": "api_key",
             "env_var": env_name,
-            "email": "",
+            "email": oauth_email,
+            "oauth_connected": oauth_connected,
+            "oauth_email": oauth_email,
             "oauth_configured": bool(cid),
             "adc_available": adc_avail,
             "login": dict(_login),
@@ -215,19 +232,22 @@ def status() -> dict:
             "source": "saved",
             "auth_mode": "api_key",
             "env_var": "",
-            "email": "",
+            "email": oauth_email,
+            "oauth_connected": oauth_connected,
+            "oauth_email": oauth_email,
             "oauth_configured": bool(cid),
             "adc_available": adc_avail,
             "login": dict(_login),
             "default_model": MODEL,
             "manage_url": MANAGE_URL,
         }
-    oauth = _read_oauth()
     if oauth:
         return {
             "connected": True,
             "source": oauth.get("source", "oauth"),
             "auth_mode": "oauth",
+            "oauth_connected": True,
+            "oauth_email": oauth_email,
             "env_var": "",
             "email": oauth.get("email", ""),
             "oauth_configured": bool(cid),

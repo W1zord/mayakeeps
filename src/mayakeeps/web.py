@@ -31,9 +31,11 @@ from . import (
     citemem_store,
     companion,
     config,
+    copilot,
     db,
     gemini,
     grok,
+    mcp_bridge,
     memory,
     multimodal,
     openai_api,
@@ -121,11 +123,12 @@ def _is_loopback(request: Request) -> bool:
     host = request.client.host if request.client else ""
     if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
         return False
-    origin = request.headers.get("origin")
-    if origin:
-        parsed = urlsplit(origin)
-        if parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
-            return False
+    for hdr in ("origin", "referer"):
+        val = request.headers.get(hdr)
+        if val:
+            parsed = urlsplit(val)
+            if parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+                return False
     return True
 
 
@@ -176,7 +179,7 @@ async def _auth_middleware(request: Request, call_next):
     token = config.WEB_AUTH_TOKEN
     path = request.url.path
     is_scrapbook_shell = path in ("/scrapbook", "/scrapbook/") or path.startswith("/scrapbook/assets/") or path.startswith("/static/fonts/")
-    if token and path not in ("/", "/widget", "/health") and not is_scrapbook_shell:
+    if token and path not in ("/", "/widget", "/health", "/mcp") and not is_scrapbook_shell:
         auth = request.headers.get("authorization", "")
         cookie_tok = request.cookies.get("mayakeeps_token", "")
         bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
@@ -244,6 +247,23 @@ class VerifyProviderPayload(BaseModel):
 
 class PresetPayload(BaseModel):
     provider: str
+
+
+class McpServerUpdatePayload(BaseModel):
+    enabled: bool | None = None
+    allow_writes: bool | None = None
+    require_token: bool | None = None
+    rotate_token: bool = False
+
+
+class McpClientPayload(BaseModel):
+    server_id: str | None = None
+    name: str
+    transport: str = "stdio"
+    command: str = ""
+    args: list[str] = []
+    url: str = ""
+    enabled: bool = True
 
 
 class PreferencesPayload(BaseModel):
@@ -396,7 +416,7 @@ def chat_endpoint(payload: ChatPayload):
             attachments.bind(conn, att_rows, user_msg_id)
         notices: list[str] = []
         chat_messages = attachments.augment(conn, chat_messages, sid, payload.client, notices=notices)
-        if config.TOOLS_ENABLED and selected["chat_provider"] in ("chatgpt", "openai", "gemini", "grok"):
+        if config.TOOLS_ENABLED and selected["chat_provider"] in ("chatgpt", "openai", "gemini", "grok", "copilot"):
             source = agent.run(
                 chat_messages, selected["chat_model"], owner=json.dumps([sid, payload.client]),
                 provider=selected["chat_provider"], user_message_id=user_msg_id,
@@ -592,7 +612,7 @@ async def api_memory_upload(
 def _model_result(fn):
     try:
         return fn()
-    except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, grok.GrokError, providers.LocalProviderUnavailable) as exc:
+    except (chatgpt.ChatGPTError, openai_api.OpenAIError, gemini.GeminiError, grok.GrokError, copilot.CopilotError, providers.LocalProviderUnavailable) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
@@ -749,6 +769,48 @@ def model_grok_login(request: Request):
     return _model_result(grok.begin_login)
 
 
+@app.post("/models/copilot/key")
+def model_copilot_key(payload: KeyPayload, request: Request):
+    if not _is_loopback(request):
+        return JSONResponse(
+            {"error": "Open MayaKeeps on http://127.0.0.1:8765 on your computer to save a token."},
+            status_code=403,
+        )
+
+    def _do():
+        copilot.save_key(payload.api_key)
+        return chatgpt.status()
+
+    return _model_result(_do)
+
+
+@app.get("/models/copilot/catalog")
+def model_copilot_catalog():
+    return _model_result(lambda: {"models": copilot.available_models()})
+
+
+@app.post("/models/copilot/disconnect")
+def model_copilot_disconnect():
+    def _do():
+        copilot.clear_key()
+        copilot.disconnect_oauth()
+        if not copilot.status()["connected"]:
+            chatgpt.reset_provider("copilot")
+        return chatgpt.status()
+
+    return _model_result(_do)
+
+
+@app.post("/models/copilot/login")
+def model_copilot_login(request: Request):
+    if not _is_loopback(request):
+        return JSONResponse(
+            {"error": "Open MayaKeeps on http://127.0.0.1:8765 on your computer to sign in with GitHub Copilot."},
+            status_code=403,
+        )
+    return _model_result(copilot.begin_login)
+
+
 @app.get("/models/local/catalog")
 def model_local_catalog():
     return _model_result(lambda: {"models": providers.local_available_models()})
@@ -762,6 +824,126 @@ def model_verify(payload: VerifyProviderPayload):
 @app.post("/models/preset")
 def model_preset(payload: PresetPayload):
     return _model_result(lambda: companion.apply_best_value_preset(payload.provider))
+
+
+# ---------- Bidirectional MCP (Model Context Protocol) Bridge ----------
+
+
+@app.post("/mcp")
+async def mcp_http_endpoint(request: Request):
+    """Streamable HTTP MCP JSON-RPC 2.0 endpoint (loopback-only + bearer token auth)."""
+    if not _is_loopback(request):
+        return JSONResponse(
+            {"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": "MCP endpoint is loopback-only."}},
+            status_code=403,
+        )
+    auth_hdr = request.headers.get("authorization") or ""
+    mcp_cfg = mcp_bridge.load_config()["server"]
+    mcp_token_required = bool(mcp_cfg.get("require_token")) or bool((os.environ.get("MAYAKEEPS_MCP_TOKEN") or "").strip())
+    if mcp_token_required:
+        if not mcp_bridge.verify_http_auth(auth_hdr):
+            return JSONResponse(
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "Missing or invalid MCP Bearer token."}},
+                status_code=401,
+            )
+    elif config.WEB_AUTH_TOKEN:
+        bearer = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
+        if not (bearer and secrets.compare_digest(bearer.encode(), config.WEB_AUTH_TOKEN.encode())):
+            return JSONResponse(
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "Missing or invalid Bearer token."}},
+                status_code=401,
+            )
+
+    raw_body = await request.body()
+    if len(raw_body) > mcp_bridge.MAX_MCP_REQUEST_BYTES:
+        return JSONResponse(
+            {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "MCP request body exceeds 512 KB limit."}},
+            status_code=413,
+        )
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        return JSONResponse(
+            {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Invalid JSON body."}},
+            status_code=400,
+        )
+    reply = mcp_bridge.handle_jsonrpc(payload)
+    if reply is None:
+        return JSONResponse({"ok": True}, status_code=202)
+    return JSONResponse(reply)
+
+
+@app.post("/api/mcp/server/token")
+def api_mcp_server_reveal_token(request: Request):
+    if not _is_loopback(request):
+        return JSONResponse({"error": "MCP token can only be revealed on localhost."}, status_code=403)
+    tok = mcp_bridge.reveal_server_token()
+    if not tok:
+        return JSONResponse({"error": "MCP Bearer token authentication is not enabled."}, status_code=400)
+    return {"auth_token": tok}
+
+
+@app.get("/api/mcp/status")
+def api_mcp_status(request: Request):
+    base = str(request.base_url).rstrip("/")
+    return mcp_bridge.status(base_url=base)
+
+
+@app.patch("/api/mcp/server")
+def api_mcp_server_update(payload: McpServerUpdatePayload, request: Request):
+    if not _is_loopback(request):
+        return JSONResponse({"error": "MCP settings can only be changed on localhost."}, status_code=403)
+    mcp_bridge.update_server_settings(
+        enabled=payload.enabled,
+        allow_writes=payload.allow_writes,
+        require_token=payload.require_token,
+        rotate_token=payload.rotate_token,
+    )
+    return mcp_bridge.status(base_url=str(request.base_url).rstrip("/"))
+
+
+@app.post("/api/mcp/clients")
+def api_mcp_client_save(payload: McpClientPayload, request: Request):
+    if not _is_loopback(request):
+        return JSONResponse({"error": "MCP servers can only be configured on localhost."}, status_code=403)
+    try:
+        entry = mcp_bridge.save_client(
+            server_id=payload.server_id,
+            name=payload.name,
+            transport=payload.transport,
+            command=payload.command,
+            args=payload.args,
+            url=payload.url,
+            enabled=payload.enabled,
+        )
+        return {"client": entry, "status": mcp_bridge.status(base_url=str(request.base_url).rstrip("/"))}
+    except mcp_bridge.McpError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@app.delete("/api/mcp/clients/{server_id}")
+def api_mcp_client_delete(server_id: str, request: Request):
+    if not _is_loopback(request):
+        return JSONResponse({"error": "MCP servers can only be removed on localhost."}, status_code=403)
+    mcp_bridge.delete_client(server_id)
+    return {"ok": True, "status": mcp_bridge.status(base_url=str(request.base_url).rstrip("/"))}
+
+
+@app.post("/api/mcp/clients/{server_id}/discover")
+def api_mcp_client_discover(server_id: str, request: Request):
+    if not _is_loopback(request):
+        return JSONResponse({"error": "MCP discovery can only be run on localhost."}, status_code=403)
+    try:
+        srv = mcp_bridge.discover_client_tools(server_id)
+        return {"client": srv, "status": mcp_bridge.status(base_url=str(request.base_url).rstrip("/"))}
+    except mcp_bridge.McpError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+try:
+    mcp_bridge.sync_external_tools()
+except Exception:
+    pass
 
 
 @app.post("/models/select")

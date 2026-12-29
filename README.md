@@ -88,7 +88,8 @@ Open **Models** in the top bar (or use the onboarding card on first launch):
 2. **OpenAI API Key:** Paste an `OPENAI_API_KEY` (`sk-...`) to unlock OpenAI models, Realtime Voice ("Dots"), Hybrid Embeddings, and Scrapbook Stickers.
 3. **Google Gemini:** Click **Sign in with Google** (supports Google OAuth 2.0 or existing `gcloud auth application-default login` ADC) or paste a `GEMINI_API_KEY`.
 4. **xAI Grok:** Click **Sign in with xAI** (OAuth 2.0) or paste an `XAI_API_KEY`.
-5. **Local LLMs (Ollama / LM Studio):** Install `pip install -e ".[local-llm]"` and click **Verify & List Models** on the Local card.
+5. **GitHub Copilot Subscription ($0 API cost):** Click **Sign in with GitHub Copilot** (GitHub Device-Code OAuth) or set `GITHUB_COPILOT_TOKEN` / `GH_TOKEN` to use models included in your Copilot plan.
+6. **Local LLMs (Ollama / LM Studio):** Install `pip install -e ".[local-llm]"` and click **Verify & List Models** on the Local card.
 
 Click **Verify & List Models** on any provider to test live connectivity, measure latency, and load available models into the **Chat** and **Extraction** dropdowns — or click a **Best Value** preset to pair a flagship chat model with a fast, low-cost extraction model automatically.
 
@@ -153,8 +154,8 @@ Installers are written to `desktop/dist/`. GitHub Actions CI ([.github/workflows
   <img src="docs/media/models-drawer.png" alt="Models, Auth &amp; Voice Drawer showing ChatGPT Plan, OpenAI API Key, Active Providers &amp; Models, and Best Value presets" width="100%" />
 </p>
 
-- **Live Connection Verification (`POST /models/verify`):** Test **ChatGPT Plan**, **OpenAI API**, **Google Gemini**, **xAI Grok**, and **Local** servers with latency readout and live clickable model chips.
-- **Account Sign-In + API Keys:** Supports ChatGPT OAuth, Google OAuth 2.0 / `gcloud` ADC, and xAI OAuth 2.0 alongside `OPENAI_API_KEY`, `GEMINI_API_KEY`, and `XAI_API_KEY`.
+- **Live Connection Verification (`POST /models/verify`):** Test **ChatGPT Plan**, **GitHub Copilot**, **OpenAI API**, **Google Gemini**, **xAI Grok**, and **Local** servers with latency readout and live clickable model chips.
+- **Account Sign-In + API Keys:** Supports ChatGPT OAuth, GitHub Copilot Device-Code OAuth, Google OAuth 2.0 / `gcloud` ADC, and xAI OAuth 2.0 alongside `OPENAI_API_KEY`, `GEMINI_API_KEY`, and `XAI_API_KEY`.
 - **Automatic Rate-Limit Fallback:** If your extraction model hits HTTP `429` / quota limits during CiteMem sync, MayaKeeps automatically retries and falls back to another connected provider so memory extraction never stalls.
 - **Estimated Costs & Weekly Budget Guardrails:** Tracks per-model USD cost (marking subscription plans & local models `$0.00`), shows live session cost in the header pill, and alerts when weekly spend approaches or reaches your configured cap.
 - **Best Value Presets:** One-click presets pair a flagship chat model with a fast, low-cost extraction & Keepsake model.
@@ -236,8 +237,18 @@ flowchart LR
   <br /><sub><strong>Keepsake Sticker Drawer</strong> — reusable hand-illustrated die-cut sticker collection</sub>
 </p>
 
-- **Context-Filtered Multi-Provider Support:** Supports **OpenAI**, **Google Gemini**, **xAI Grok**, and **ChatGPT Plan** (both API keys and account sign-ins) with live connection verification and strict role separation — text-only models for **Journal Reading & Mood Analysis**, and image-generation models only (`gpt-image-1-mini`, `gpt-image-1`, `gemini-nano-banana-*`, `grok-2-image`, `chatgpt-image`) for **Sticker Illustration**.
-- **Built-In Spend Summary:** Displays estimated per-day / per-sticker costs and Today / All-Time spend right inside Keepsake's **AI Providers & Models** modal.
+- **Context-Filtered Multi-Provider & Subscription Support:** Supports **Gemini Subscription (Google Account)**, **xAI / Grok Subscription (xAI Account)**, **ChatGPT Plan**, **GitHub Copilot Subscription** (text analysis), plus **OpenAI**, **Gemini**, and **xAI** API keys with live connection verification and strict role separation — text-only models for **Journal Reading & Mood Analysis**, and image-generation models only (`gpt-image-1-mini`, `gpt-image-1`, `gemini-nano-banana-*`, `grok-2-image`, `gemini-sub-image`, `grok-sub-image`, `chatgpt-image`) for **Sticker Illustration**.
+- **Built-In Spend Summary:** Displays estimated per-day / per-sticker costs (`included in plan` for subscriptions) and Today / All-Time spend right inside Keepsake's **AI Providers & Models** modal.
+
+---
+
+### 6. Bidirectional MCP Agent Bridge (`mayakeeps-mcp` & `POST /mcp`)
+
+Connect MayaKeeps with **Claude Desktop**, **Claude Code**, **Cursor**, **VS Code / GitHub Copilot**, **Windsurf**, **Codex**, and external MCP tool servers via the open **Model Context Protocol (MCP)**:
+
+- **Expose MayaKeeps as an MCP Server:** Run over stdio (`python -m mayakeeps.mcp_server` / `mayakeeps-mcp`) or loopback Streamable HTTP (`http://127.0.0.1:8765/mcp`). Defaults to **Read-Only** (`mayakeeps_search_memories`, `mayakeeps_get_profile`, `mayakeeps_list_tasks`, `mayakeeps_recent_journal`, plus MCP resources), with an explicit **Allow Write Tools** toggle (`mayakeeps_add_todo`, `mayakeeps_add_habit`, `mayakeeps_add_reminder`, `mayakeeps_log_note`).
+- **Optional Bearer Token Auth & Audit Log:** Enable **Require Bearer Token** in the **Models → MCP Agent Bridge** panel (or set `MAYAKEEPS_MCP_TOKEN`) to protect `POST /mcp` with a rotatable local bearer token, and monitor inbound/outbound MCP tool calls in the live **Recent MCP Audit Log**.
+- **Control External MCP Servers Safely:** Add any external stdio or HTTP MCP server—or use built-in one-click presets (**Filesystem**, **GitHub**, **Web Fetch**, **Notion**, **Obsidian**)—discover its tools, and let Maya call them through MayaKeeps' approval gate (`needs_approval=True`) with sanitized child environments.
 
 ---
 
